@@ -73,18 +73,15 @@ fn main() {
     }
 
     let mut code = String::new();
-    code.push_str("pub const EMBEDDED_FIREWALL_FILES: &[(&str, &[u8])] = &[
-");
+    code.push_str("pub const EMBEDDED_FIREWALL_FILES: &[(&str, &[u8])] = &[\n");
     for (rel, abs) in &items {
         let abs_str = abs.to_string_lossy().to_string();
         code.push_str(&format!(
-            "    ({:?}, include_bytes!({:?})),
-",
+            "    ({:?}, include_bytes!({:?})),\n",
             rel, abs_str
         ));
     }
-    code.push_str("];
-");
+    code.push_str("];\n");
 
     fs::write(&dest_path, code).expect("Не удалось записать firewall_assets.rs");
 }

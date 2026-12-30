@@ -30,6 +30,7 @@ mod platform {
     const CSIDL_PERSONAL: i32 = 0x0005;
     const SHGFP_TYPE_CURRENT: u32 = 0;
     const MAX_PATH: usize = 260;
+    const CF_UNICODETEXT: u32 = 13;
 
     #[repr(C)]
     #[derive(Clone, Copy)]
@@ -98,6 +99,9 @@ mod platform {
         fn GetSystemMetrics(n_index: i32) -> i32;
         fn GetForegroundWindow() -> *mut c_void;
         fn GetWindowTextW(hwnd: *mut c_void, lp_string: *mut u16, n_max_count: i32) -> i32;
+        fn OpenClipboard(h_wnd_new_owner: *mut c_void) -> i32;
+        fn CloseClipboard() -> i32;
+        fn GetClipboardData(u_format: u32) -> *mut c_void;
     }
 
     #[link(name = "gdi32")]
@@ -108,6 +112,8 @@ mod platform {
     #[link(name = "kernel32")]
     extern "system" {
         fn SetThreadExecutionState(es_flags: u32) -> u32;
+        fn GlobalLock(h_mem: *mut c_void) -> *mut c_void;
+        fn GlobalUnlock(h_mem: *mut c_void) -> i32;
     }
 
     #[link(name = "shell32")]
@@ -139,6 +145,35 @@ mod platform {
             }
         }
         std::env::var_os("USERPROFILE").map(|p| PathBuf::from(p).join("Documents"))
+    }
+
+    pub fn get_clipboard_text() -> Option<String> {
+        unsafe {
+            if OpenClipboard(std::ptr::null_mut()) == 0 {
+                return None;
+            }
+            let handle = GetClipboardData(CF_UNICODETEXT);
+            let result = if handle.is_null() {
+                None
+            } else {
+                let ptr = GlobalLock(handle) as *const u16;
+                if ptr.is_null() {
+                    None
+                } else {
+                    let mut len = 0usize;
+                    let max_len = 262_144usize;
+                    while len < max_len && *ptr.add(len) != 0 {
+                        len += 1;
+                    }
+                    let slice = std::slice::from_raw_parts(ptr, len);
+                    let text = String::from_utf16_lossy(slice);
+                    GlobalUnlock(handle);
+                    Some(text)
+                }
+            };
+            CloseClipboard();
+            result
+        }
     }
 
     pub fn init_dpi_awareness() {
@@ -311,6 +346,10 @@ mod platform {
     pub fn documents_dir() -> Option<PathBuf> {
         std::env::var_os("HOME").map(|p| PathBuf::from(p).join("Documents"))
     }
+
+    pub fn get_clipboard_text() -> Option<String> {
+        None
+    }
     pub const VK_F6: i32 = 0x75;
     pub const VK_F8: i32 = 0x77;
     pub const VK_F9: i32 = 0x78;
@@ -351,7 +390,7 @@ mod platform {
 }
 
 pub use platform::{
-    active_window_title, char_to_vk_and_scan, documents_dir, get_cursor_pos, get_pixel,
-    init_dpi_awareness, is_vk_down, screen_resolution, send_key_raw, send_mouse_left,
+    active_window_title, char_to_vk_and_scan, documents_dir, get_clipboard_text, get_cursor_pos,
+    get_pixel, init_dpi_awareness, is_vk_down, screen_resolution, send_key_raw, send_mouse_left,
     send_mouse_move_abs, set_cursor_pos, set_keep_awake, VK_F10, VK_F6, VK_F8, VK_F9,
 };

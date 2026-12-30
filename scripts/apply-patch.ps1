@@ -45,7 +45,7 @@ for ($i = 0; $i -lt $lines.Length; $i++) {
     }
 }
 $endIdx = $lines.Length - 1
-while ($endIdx -ge $startIdx -and ($lines[$endIdx].Trim() -eq '' -or $lines[$endIdx].Trim().StartsWith('```'))) {
+while ($endIdx -ge $startIdx -and ($lines[$endIdx] -eq '' -or $lines[$endIdx].Trim().StartsWith('```'))) {
     $endIdx--
 }
 if ($endIdx -lt $startIdx) {

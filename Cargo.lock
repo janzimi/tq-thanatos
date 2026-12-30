@@ -2981,7 +2981,7 @@ dependencies = [
 
 [[package]]
 name = "tq-thanatos"
-version = "1.2.0"
+version = "1.4.0"
 dependencies = [
  "eframe",
  "serde",

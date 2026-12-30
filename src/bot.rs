@@ -1,4 +1,4 @@
-use crate::config::{BotConfig, Point2i};
+use crate::config::{BotConfig, ExtraClicksOrder, PixelMode, Point2i, Waypoint};
 use crate::win_api;
 use std::collections::VecDeque;
 use std::fs::OpenOptions;
@@ -34,6 +34,8 @@ pub enum BotState {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CaptureTarget {
+    ModClick1,
+    ModClick2,
     CharSelect,
     StartGame,
     MinimapPixel,
@@ -45,6 +47,8 @@ pub enum CaptureTarget {
 impl CaptureTarget {
     pub fn label(self) -> &'static str {
         match self {
+            CaptureTarget::ModClick1 => "Мод / доп. клик 1",
+            CaptureTarget::ModClick2 => "Мод / доп. клик 2",
             CaptureTarget::CharSelect => "Выбор персонажа",
             CaptureTarget::StartGame => "Кнопка «Начать игру»",
             CaptureTarget::MinimapPixel => "Пиксель миникарты",
@@ -53,6 +57,18 @@ impl CaptureTarget {
             CaptureTarget::ExitConfirm2 => "Подтверждение выхода (3/3)",
         }
     }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub enum RecordEvent {
+    Push {
+        x: i32,
+        y: i32,
+        prev_delay_ms: Option<u64>,
+    },
+    FinishLast {
+        last_delay_ms: u64,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -103,7 +119,8 @@ struct Shared {
     snapshot: BotSnapshot,
     capture_target: Option<CaptureTarget>,
     captured_result: Option<(CaptureTarget, Point2i)>,
-    recorded_points: Vec<Point2i>,
+    record_events: Vec<RecordEvent>,
+    record_last_press: Option<Instant>,
 }
 
 #[derive(Clone)]
@@ -139,7 +156,8 @@ impl BotController {
                 snapshot: BotSnapshot::default(),
                 capture_target: None,
                 captured_result: None,
-                recorded_points: Vec::new(),
+                record_events: Vec::new(),
+                record_last_press: None,
             })),
             run_active: Arc::new(AtomicBool::new(false)),
             paused: Arc::new(AtomicBool::new(false)),
@@ -240,10 +258,13 @@ impl BotController {
         self.route_record_move.store(move_hero, Ordering::SeqCst);
         if let Ok(mut g) = self.shared.lock() {
             g.capture_target = None;
-            g.recorded_points.clear();
+            g.record_events.clear();
+            g.record_last_press = None;
         }
         self.route_recording.store(true, Ordering::SeqCst);
-        self.push_log("Запись маршрута включена: наводи курсор в игре и жми F9 на каждом шаге (F10 — стоп)");
+        self.push_log(
+            "Запись маршрута включена: наводи курсор в игре и жми F9 на каждом шаге (F10 — стоп)",
+        );
     }
 
     pub fn set_route_record_move(&self, move_hero: bool) {
@@ -252,7 +273,15 @@ impl BotController {
 
     pub fn stop_route_recording(&self) {
         if self.route_recording.swap(false, Ordering::SeqCst) {
-            self.push_log("Запись маршрута завершена — не забудь сохранить маршрут");
+            if let Ok(mut g) = self.shared.lock() {
+                if let Some(prev_t) = g.record_last_press.take() {
+                    let dt_ms = prev_t.elapsed().as_millis() as u64;
+                    let last_delay_ms = dt_ms.saturating_sub(190).clamp(400, 4000);
+                    g.record_events
+                        .push(RecordEvent::FinishLast { last_delay_ms });
+                }
+            }
+            self.push_log("Запись маршрута завершена — сохрани маршрут и описание");
         }
     }
 
@@ -260,9 +289,9 @@ impl BotController {
         self.route_recording.load(Ordering::SeqCst)
     }
 
-    pub fn take_recorded_points(&self) -> Vec<Point2i> {
+    pub fn take_record_events(&self) -> Vec<RecordEvent> {
         if let Ok(mut g) = self.shared.lock() {
-            std::mem::take(&mut g.recorded_points)
+            std::mem::take(&mut g.record_events)
         } else {
             Vec::new()
         }
@@ -277,7 +306,14 @@ impl BotController {
         }
         self.shared
             .lock()
-            .map(|g| g.snapshot.logs.iter().cloned().collect::<Vec<_>>().join("\n"))
+            .map(|g| {
+                g.snapshot
+                    .logs
+                    .iter()
+                    .cloned()
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            })
             .unwrap_or_default()
     }
 
@@ -363,16 +399,31 @@ impl BotController {
                     if ctrl.is_route_recording() && !ctrl.run_active.load(Ordering::SeqCst) {
                         if let Some((cx, cy)) = win_api::get_cursor_pos() {
                             let screen = win_api::screen_resolution();
-                            let (stored, move_key) = if let Ok(mut g) = ctrl.shared.lock() {
-                                let pt = g.config.unmap_point(cx, cy, screen);
-                                g.recorded_points.push(pt);
-                                (pt, g.config.parsed_force_move_char().ok())
-                            } else {
-                                (Point2i::new(cx, cy), None)
+                            let now = Instant::now();
+                            let (stored, prev_delay_ms, move_key) =
+                                if let Ok(mut g) = ctrl.shared.lock() {
+                                    let pt = g.config.unmap_point(cx, cy, screen);
+                                    let prev_delay = g.record_last_press.map(|prev_t| {
+                                        let dt = now.duration_since(prev_t).as_millis() as u64;
+                                        dt.saturating_sub(190).clamp(250, 8000)
+                                    });
+                                    g.record_last_press = Some(now);
+                                    g.record_events.push(RecordEvent::Push {
+                                        x: pt.x,
+                                        y: pt.y,
+                                        prev_delay_ms: prev_delay,
+                                    });
+                                    (pt, prev_delay, g.config.parsed_force_move_char().ok())
+                                } else {
+                                    (Point2i::new(cx, cy), None, None)
+                                };
+                            let delay_note = match prev_delay_ms {
+                                Some(ms) => format!(" | пауза пред. шага: {} мс", ms),
+                                None => String::new(),
                             };
                             ctrl.push_log(format!(
-                                "F9 [маршрут]: точка ({}, {}) -> база ({}, {})",
-                                cx, cy, stored.x, stored.y
+                                "F9 [маршрут]: ({}, {}) -> база ({}, {}){}",
+                                cx, cy, stored.x, stored.y, delay_note
                             ));
                             if ctrl.route_record_move.load(Ordering::SeqCst) {
                                 if let Some(ch) = move_key {
@@ -632,18 +683,28 @@ impl BotController {
         &self,
         cfg: &BotConfig,
         session_start: Instant,
-        pt: Point2i,
+        wp: Waypoint,
         vk: u16,
         scan: u16,
     ) -> bool {
-        if !self.sleep_active_ms(cfg, session_start, cfg.move_pre_delay_ms) {
+        let (pre_ms, post_ms) = if cfg.use_recorded_step_delays {
+            if let Some(rec_ms) = wp.delay_ms {
+                (50, rec_ms)
+            } else {
+                (cfg.move_pre_delay_ms, cfg.move_post_delay_ms)
+            }
+        } else {
+            (cfg.move_pre_delay_ms, cfg.move_post_delay_ms)
+        };
+
+        if !self.sleep_active_ms(cfg, session_start, pre_ms) {
             return false;
         }
         if !self.wait_ready(cfg, session_start) {
             return false;
         }
         let screen = win_api::screen_resolution();
-        let (x, y) = cfg.map_point(pt, screen);
+        let (x, y) = cfg.map_point(wp.point(), screen);
         self.note_send_result(win_api::send_mouse_move_abs(x, y));
         self.note_send_result(win_api::set_cursor_pos(x, y));
         if !self.sleep_active_ms(cfg, session_start, 40) {
@@ -660,7 +721,7 @@ impl BotController {
         if !ok {
             return false;
         }
-        self.sleep_active_ms(cfg, session_start, cfg.move_post_delay_ms)
+        self.sleep_active_ms(cfg, session_start, post_ms)
     }
 
     fn run_session(&self) {
@@ -729,9 +790,15 @@ impl BotController {
 
         if delay > 0 {
             let prompt = if test_only {
-                format!("Тест маршрута через {} сек — перейди в игру (персонаж у фонтана)!", delay)
+                format!(
+                    "Тест маршрута через {} сек — перейди в игру (персонаж у фонтана)!",
+                    delay
+                )
             } else {
-                format!("Отсчёт {} сек — переключись в главное меню Titan Quest!", delay)
+                format!(
+                    "Отсчёт {} сек — переключись в главное меню Titan Quest!",
+                    delay
+                )
             };
             self.push_log(&prompt);
             for rem in (1..=delay).rev() {
@@ -797,27 +864,59 @@ impl BotController {
                 g.snapshot.elapsed_secs = session_start.elapsed().as_secs();
             }
 
-            // 1. Вход в игру
-            self.push_log(format!("Забег #{}: выбор персонажа и вход в игру", run_no));
-            self.set_phase(BotState::Running, "Вход в игру: выбор персонажа", 0.03);
-            if !self.click_point(
-                &cfg,
-                session_start,
-                cfg.coords.char_select,
-                cfg.click_delay_ms,
-                "выбор персонажа",
-            ) {
-                break;
+            // 1. Вход в игру (с учётом опциональных кликов для модов)
+            self.push_log(format!("Забег #{}: вход в игру", run_no));
+            let mut enter_steps: Vec<(Point2i, &str)> = Vec::with_capacity(4);
+            let m1 = cfg.coords.mod_click_1;
+            let m2 = cfg.coords.mod_click_2;
+            match cfg.coords.mod_clicks_order {
+                ExtraClicksOrder::BeforeChar => {
+                    if m1.enabled {
+                        enter_steps.push((m1.point, "мод / доп. клик 1"));
+                    }
+                    if m2.enabled {
+                        enter_steps.push((m2.point, "мод / доп. клик 2"));
+                    }
+                    enter_steps.push((cfg.coords.char_select, "выбор персонажа"));
+                    enter_steps.push((cfg.coords.start_game, "кнопка «Начать»"));
+                }
+                ExtraClicksOrder::AfterStart => {
+                    enter_steps.push((cfg.coords.char_select, "выбор персонажа"));
+                    enter_steps.push((cfg.coords.start_game, "кнопка «Начать»"));
+                    if m1.enabled {
+                        enter_steps.push((m1.point, "мод / доп. клик 1"));
+                    }
+                    if m2.enabled {
+                        enter_steps.push((m2.point, "мод / доп. клик 2"));
+                    }
+                }
+                ExtraClicksOrder::Split => {
+                    if m1.enabled {
+                        enter_steps.push((m1.point, "мод / доп. клик 1"));
+                    }
+                    enter_steps.push((cfg.coords.char_select, "выбор персонажа"));
+                    enter_steps.push((cfg.coords.start_game, "кнопка «Начать»"));
+                    if m2.enabled {
+                        enter_steps.push((m2.point, "мод / доп. клик 2"));
+                    }
+                }
             }
 
-            self.set_phase(BotState::Running, "Вход в игру: кнопка «Начать»", 0.06);
-            if !self.click_point(
-                &cfg,
-                session_start,
-                cfg.coords.start_game,
-                cfg.click_delay_ms,
-                "кнопка «Начать»",
-            ) {
+            let total_enter = enter_steps.len().max(1);
+            let mut enter_ok = true;
+            for (idx, (pt, label)) in enter_steps.into_iter().enumerate() {
+                let frac = (idx + 1) as f32 / total_enter as f32;
+                self.set_phase(
+                    BotState::Running,
+                    format!("Вход в игру: {}", label),
+                    0.02 + 0.06 * frac,
+                );
+                if !self.click_point(&cfg, session_start, pt, cfg.click_delay_ms, label) {
+                    enter_ok = false;
+                    break;
+                }
+            }
+            if !enter_ok {
                 break;
             }
 
@@ -832,7 +931,10 @@ impl BotController {
 
             // 2. Активация баффов
             if !buff_pairs.is_empty() {
-                self.push_log(format!("Забег #{}: активация баффов ({})", run_no, cfg.buff_keys));
+                self.push_log(format!(
+                    "Забег #{}: активация баффов ({})",
+                    run_no, cfg.buff_keys
+                ));
                 for (idx, &(ch, vk, scan)) in buff_pairs.iter().enumerate() {
                     self.set_phase(
                         BotState::Running,
@@ -851,7 +953,7 @@ impl BotController {
             // 3. Маршрут в гробницу (26 точек)
             let total_wp = cfg.coords.waypoints.len().max(1);
             self.push_log(format!(
-                "Забег #{}: переход в гробницу ({} точек)",
+                "Забег #{}: пробег по маршруту ({} точек)",
                 run_no,
                 cfg.coords.waypoints.len()
             ));
@@ -860,7 +962,7 @@ impl BotController {
                 let frac = (idx + 1) as f32 / total_wp as f32;
                 self.set_phase(
                     BotState::Running,
-                    format!("Путь в гробницу: шаг {}/{}", idx + 1, total_wp),
+                    format!("Маршрут: шаг {}/{}", idx + 1, total_wp),
                     0.15 + 0.30 * frac,
                 );
                 if !self.move_step(&cfg, session_start, wp, move_vk, move_scan) {
@@ -872,56 +974,67 @@ impl BotController {
                 break;
             }
 
-            // 4. Фарм в гробнице с периодической проверкой пикселя миникарты
-            let total_tomb_secs = (cfg.tomb_minutes.max(1) as u64) * 60;
+            // 4. Ожидание на точке (0 мин = сразу выход в меню для быстрых забегов)
+            let total_wait_secs = (cfg.tomb_minutes as u64) * 60;
             let check_step_secs = (cfg.pixel_check_interval_secs.clamp(5, 60)) as u64;
             let mut waited_secs: u64 = 0;
             let mut run_failed = false;
 
-            self.push_log(format!(
-                "Забег #{}: персонаж на точке, фарм {} мин",
-                run_no, cfg.tomb_minutes
-            ));
+            if total_wait_secs == 0 {
+                self.push_log(format!(
+                    "Забег #{}: маршрут пройден, ожидание 0 мин — сразу перезаход",
+                    run_no
+                ));
+            } else {
+                self.push_log(format!(
+                    "Забег #{}: персонаж на точке, фарм {} мин",
+                    run_no, cfg.tomb_minutes
+                ));
 
-            while waited_secs < total_tomb_secs {
-                if !self.wait_ready(&cfg, session_start) {
-                    break;
-                }
-
-                let screen = win_api::screen_resolution();
-                let (px, py) = cfg.map_point(cfg.coords.minimap_pixel, screen);
-                if let Some((r, g, b)) = win_api::get_pixel(px, py) {
-                    if cfg
-                        .pixel_mode
-                        .is_not_in_tomb(r, g, b, cfg.pixel_black_threshold)
-                    {
-                        self.push_log(format!(
-                            "Забег #{}: персонаж НЕ в гробнице! RGB({},{})=({},{},{}) — выход",
-                            run_no, px, py, r, g, b
-                        ));
-                        run_failed = true;
+                while waited_secs < total_wait_secs {
+                    if !self.wait_ready(&cfg, session_start) {
                         break;
                     }
-                } else if waited_secs == 0 {
-                    self.push_log("Не удалось считать пиксель миникарты — продолжаем по таймеру");
-                }
 
-                let frac = waited_secs as f32 / total_tomb_secs as f32;
-                self.set_phase(
-                    BotState::Running,
-                    format!(
-                        "В гробнице: {} / {}",
-                        format_mm_ss(waited_secs),
-                        format_mm_ss(total_tomb_secs)
-                    ),
-                    0.45 + 0.45 * frac,
-                );
+                    if cfg.pixel_mode != PixelMode::Disabled {
+                        let screen = win_api::screen_resolution();
+                        let (px, py) = cfg.map_point(cfg.coords.minimap_pixel, screen);
+                        if let Some((r, g, b)) = win_api::get_pixel(px, py) {
+                            if cfg
+                                .pixel_mode
+                                .is_not_in_tomb(r, g, b, cfg.pixel_black_threshold)
+                            {
+                                self.push_log(format!(
+                                    "Забег #{}: проверка гробницы не пройдена — RGB({},{})=({},{},{}) -> выход",
+                                    run_no, px, py, r, g, b
+                                ));
+                                run_failed = true;
+                                break;
+                            }
+                        } else if waited_secs == 0 {
+                            self.push_log(
+                                "Не удалось считать пиксель миникарты — продолжаем по таймеру",
+                            );
+                        }
+                    }
 
-                let chunk = (total_tomb_secs - waited_secs).min(check_step_secs);
-                if !self.sleep_active_ms(&cfg, session_start, chunk * 1000) {
-                    break;
+                    let frac = waited_secs as f32 / total_wait_secs as f32;
+                    self.set_phase(
+                        BotState::Running,
+                        format!(
+                            "Фарм на точке: {} / {}",
+                            format_mm_ss(waited_secs),
+                            format_mm_ss(total_wait_secs)
+                        ),
+                        0.45 + 0.45 * frac,
+                    );
+
+                    let chunk = (total_wait_secs - waited_secs).min(check_step_secs);
+                    if !self.sleep_active_ms(&cfg, session_start, chunk * 1000) {
+                        break;
+                    }
+                    waited_secs += chunk;
                 }
-                waited_secs += chunk;
             }
 
             if !self.is_active() {
@@ -980,7 +1093,10 @@ impl BotController {
             }
 
             if cfg.max_runs > 0 && completed >= cfg.max_runs {
-                self.push_log(format!("Достигнут лимит забегов ({}) — готово!", cfg.max_runs));
+                self.push_log(format!(
+                    "Достигнут лимит забегов ({}) — готово!",
+                    cfg.max_runs
+                ));
                 break;
             }
 
@@ -1026,7 +1142,10 @@ impl BotController {
         }
 
         let total_wp = cfg.coords.waypoints.len().max(1);
-        self.push_log(format!("Тест: пробег по маршруту ({} точек)", cfg.coords.waypoints.len()));
+        self.push_log(format!(
+            "Тест: пробег по маршруту ({} точек)",
+            cfg.coords.waypoints.len()
+        ));
         for (idx, &wp) in cfg.coords.waypoints.iter().enumerate() {
             let frac = (idx + 1) as f32 / total_wp as f32;
             self.set_phase(
@@ -1040,26 +1159,33 @@ impl BotController {
             }
         }
 
-        let screen = win_api::screen_resolution();
-        let (px, py) = cfg.map_point(cfg.coords.minimap_pixel, screen);
-        let summary = match win_api::get_pixel(px, py) {
-            Some((r, g, b)) => {
-                if cfg
-                    .pixel_mode
-                    .is_not_in_tomb(r, g, b, cfg.pixel_black_threshold)
-                {
-                    format!(
-                        "Тест завершён: НЕ в гробнице! RGB({},{})=({},{},{}) — проверь «Скорость игры: Обычная» или запиши маршрут по F9",
-                        px, py, r, g, b
-                    )
-                } else {
-                    format!(
-                        "Тест УСПЕШЕН: персонаж в гробнице! RGB({},{})=({},{},{})",
-                        px, py, r, g, b
-                    )
+        let summary = if cfg.pixel_mode == PixelMode::Disabled {
+            format!(
+                "Тест маршрута завершён ({} шагов). Проверь глазами, что герой добежал до нужной точки.",
+                cfg.coords.waypoints.len()
+            )
+        } else {
+            let screen = win_api::screen_resolution();
+            let (px, py) = cfg.map_point(cfg.coords.minimap_pixel, screen);
+            match win_api::get_pixel(px, py) {
+                Some((r, g, b)) => {
+                    if cfg
+                        .pixel_mode
+                        .is_not_in_tomb(r, g, b, cfg.pixel_black_threshold)
+                    {
+                        format!(
+                            "Тест завершён: проверка гробницы не пройдена — RGB({},{})=({},{},{})",
+                            px, py, r, g, b
+                        )
+                    } else {
+                        format!(
+                            "Тест УСПЕШЕН: персонаж в гробнице! RGB({},{})=({},{},{})",
+                            px, py, r, g, b
+                        )
+                    }
                 }
+                None => "Тест завершён (не удалось считать пиксель миникарты)".to_string(),
             }
-            None => "Тест завершён (не удалось считать пиксель миникарты)".to_string(),
         };
         self.finish_test_route(&summary);
     }

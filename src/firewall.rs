@@ -202,10 +202,7 @@ pub fn install_firewall(
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_secs())
             .unwrap_or(0);
-        let backups_root = save_dir
-            .parent()
-            .unwrap_or(save_dir)
-            .join("_Backups");
+        let backups_root = save_dir.parent().unwrap_or(save_dir).join("_Backups");
         fs::create_dir_all(&backups_root).map_err(|e| {
             format!(
                 "Не удалось создать папку резервных копий {}: {}",

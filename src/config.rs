@@ -17,6 +17,60 @@ impl Point2i {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Waypoint {
+    pub x: i32,
+    pub y: i32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delay_ms: Option<u64>,
+}
+
+impl Waypoint {
+    pub const fn new(x: i32, y: i32) -> Self {
+        Self {
+            x,
+            y,
+            delay_ms: None,
+        }
+    }
+
+    pub const fn point(self) -> Point2i {
+        Point2i::new(self.x, self.y)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OptionalClick {
+    pub enabled: bool,
+    pub point: Point2i,
+}
+
+impl Default for OptionalClick {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            point: Point2i::new(960, 540),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ExtraClicksOrder {
+    BeforeChar,
+    AfterStart,
+    Split,
+}
+
+impl ExtraClicksOrder {
+    pub fn label(self) -> &'static str {
+        match self {
+            ExtraClicksOrder::BeforeChar => "До входа (Мод 1 -> Мод 2 -> Персонаж -> Начать)",
+            ExtraClicksOrder::AfterStart => "После входа (Персонаж -> Начать -> Мод 1 -> Мод 2)",
+            ExtraClicksOrder::Split => "Раздельно (Мод 1 -> Персонаж -> Начать -> Мод 2)",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum PixelMode {
     AnyNonZero,
     AllNonZero,
@@ -42,19 +96,26 @@ impl PixelMode {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct CoordinatesConfig {
+    pub mod_click_1: OptionalClick,
+    pub mod_click_2: OptionalClick,
+    pub mod_clicks_order: ExtraClicksOrder,
     pub char_select: Point2i,
     pub start_game: Point2i,
     pub minimap_pixel: Point2i,
     pub exit_menu: Point2i,
     pub exit_confirm_1: Point2i,
     pub exit_confirm_2: Point2i,
-    pub waypoints: Vec<Point2i>,
+    pub waypoints: Vec<Waypoint>,
 }
 
 impl Default for CoordinatesConfig {
     fn default() -> Self {
         Self {
+            mod_click_1: OptionalClick::default(),
+            mod_click_2: OptionalClick::default(),
+            mod_clicks_order: ExtraClicksOrder::BeforeChar,
             char_select: Point2i::new(1737, 132),
             start_game: Point2i::new(1758, 1050),
             minimap_pixel: Point2i::new(1832, 26),
@@ -66,34 +127,34 @@ impl Default for CoordinatesConfig {
     }
 }
 
-pub fn default_waypoints() -> Vec<Point2i> {
+pub fn default_waypoints() -> Vec<Waypoint> {
     vec![
-        Point2i::new(425, 18),
-        Point2i::new(1407, 72),
-        Point2i::new(663, 354),
-        Point2i::new(663, 353),
-        Point2i::new(878, 53),
-        Point2i::new(1711, 167),
-        Point2i::new(1711, 168),
-        Point2i::new(1309, 390),
-        Point2i::new(1132, 185),
-        Point2i::new(1131, 185),
-        Point2i::new(422, 381),
-        Point2i::new(422, 380),
-        Point2i::new(653, 102),
-        Point2i::new(474, 398),
-        Point2i::new(578, 316),
-        Point2i::new(578, 315),
-        Point2i::new(578, 316),
-        Point2i::new(578, 315),
-        Point2i::new(401, 386),
-        Point2i::new(401, 387),
-        Point2i::new(474, 92),
-        Point2i::new(751, 424),
-        Point2i::new(211, 157),
-        Point2i::new(211, 158),
-        Point2i::new(211, 157),
-        Point2i::new(566, 119),
+        Waypoint::new(425, 18),
+        Waypoint::new(1407, 72),
+        Waypoint::new(663, 354),
+        Waypoint::new(663, 353),
+        Waypoint::new(878, 53),
+        Waypoint::new(1711, 167),
+        Waypoint::new(1711, 168),
+        Waypoint::new(1309, 390),
+        Waypoint::new(1132, 185),
+        Waypoint::new(1131, 185),
+        Waypoint::new(422, 381),
+        Waypoint::new(422, 380),
+        Waypoint::new(653, 102),
+        Waypoint::new(474, 398),
+        Waypoint::new(578, 316),
+        Waypoint::new(578, 315),
+        Waypoint::new(578, 316),
+        Waypoint::new(578, 315),
+        Waypoint::new(401, 386),
+        Waypoint::new(401, 387),
+        Waypoint::new(474, 92),
+        Waypoint::new(751, 424),
+        Waypoint::new(211, 157),
+        Waypoint::new(211, 158),
+        Waypoint::new(211, 157),
+        Waypoint::new(566, 119),
     ]
 }
 
@@ -107,6 +168,7 @@ pub struct BotConfig {
     pub click_delay_ms: u64,
     pub move_pre_delay_ms: u64,
     pub move_post_delay_ms: u64,
+    pub use_recorded_step_delays: bool,
     pub buff_delay_ms: u64,
     pub force_move_key: String,
     pub buff_keys: String,
@@ -121,23 +183,25 @@ pub struct BotConfig {
     pub scale_to_screen: bool,
     pub write_log_file: bool,
     pub save_main_dir: String,
+    pub active_route_name: String,
     pub coords: CoordinatesConfig,
 }
 
 impl Default for BotConfig {
     fn default() -> Self {
         Self {
-            start_delay_secs: 10,
-            load_wait_secs: 10,
+            start_delay_secs: 8,
+            load_wait_secs: 7,
             tomb_minutes: 10,
             pixel_check_interval_secs: 15,
-            click_delay_ms: 2000,
-            move_pre_delay_ms: 500,
-            move_post_delay_ms: 2000,
-            buff_delay_ms: 1000,
+            click_delay_ms: 1500,
+            move_pre_delay_ms: 350,
+            move_post_delay_ms: 1600,
+            use_recorded_step_delays: true,
+            buff_delay_ms: 800,
             force_move_key: "o".to_string(),
             buff_keys: "1, 2, 3".to_string(),
-            pixel_mode: PixelMode::AnyNonZero,
+            pixel_mode: PixelMode::Disabled,
             pixel_black_threshold: 0,
             max_runs: 0,
             auto_stop_minutes: 0,
@@ -148,6 +212,7 @@ impl Default for BotConfig {
             scale_to_screen: true,
             write_log_file: true,
             save_main_dir: String::new(),
+            active_route_name: String::new(),
             coords: CoordinatesConfig::default(),
         }
     }
@@ -218,8 +283,24 @@ impl BotConfig {
         Ok(ch)
     }
 
+    pub fn has_recorded_delays(&self) -> bool {
+        self.coords.waypoints.iter().any(|w| w.delay_ms.is_some())
+    }
+
+    pub fn enabled_mod_clicks_count(&self) -> usize {
+        usize::from(self.coords.mod_click_1.enabled) + usize::from(self.coords.mod_click_2.enabled)
+    }
+
     pub fn is_custom_route(&self) -> bool {
-        self.coords.waypoints != default_waypoints()
+        let def = default_waypoints();
+        if self.coords.waypoints.len() != def.len() {
+            return true;
+        }
+        self.coords
+            .waypoints
+            .iter()
+            .zip(def.iter())
+            .any(|(a, b)| a.x != b.x || a.y != b.y)
     }
 
     pub fn parsed_buff_chars(&self) -> Vec<char> {
