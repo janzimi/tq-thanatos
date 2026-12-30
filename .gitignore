@@ -1,0 +1,24 @@
+# Rust / build outputs
+/target/
+/dist/
+
+# Runtime files generated next to exe
+tq-thanatos.log
+tq-thanatos.json
+
+# Local workflow & patch artifacts
+*.patch
+*.rej
+*.orig
+_context_bundle*.txt
+_local/
+
+# Old character backups inside _Firewall (not needed in repo or exe)
+_Firewall/Backup/
+_Firewall/Backup-moved by TQVault/
+_Firewall/**/*.bak
+
+# OS / editor noise
+Thumbs.db
+desktop.ini
+.DS_Store

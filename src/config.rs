@@ -1,0 +1,239 @@
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+
+pub const BASE_WIDTH: i32 = 1920;
+pub const BASE_HEIGHT: i32 = 1080;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Point2i {
+    pub x: i32,
+    pub y: i32,
+}
+
+impl Point2i {
+    pub const fn new(x: i32, y: i32) -> Self {
+        Self { x, y }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PixelMode {
+    AnyNonZero,
+    AllNonZero,
+    Disabled,
+}
+
+impl PixelMode {
+    pub fn label(self) -> &'static str {
+        match self {
+            PixelMode::AnyNonZero => "Точный (любой канал > порога)",
+            PixelMode::AllNonZero => "Как в run_bot.py (все 3 канала > порога)",
+            PixelMode::Disabled => "Выключена (ждать полное время)",
+        }
+    }
+
+    pub fn is_not_in_tomb(self, r: u8, g: u8, b: u8, threshold: u8) -> bool {
+        match self {
+            PixelMode::AnyNonZero => r > threshold || g > threshold || b > threshold,
+            PixelMode::AllNonZero => r > threshold && g > threshold && b > threshold,
+            PixelMode::Disabled => false,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CoordinatesConfig {
+    pub char_select: Point2i,
+    pub start_game: Point2i,
+    pub minimap_pixel: Point2i,
+    pub exit_menu: Point2i,
+    pub exit_confirm_1: Point2i,
+    pub exit_confirm_2: Point2i,
+    pub waypoints: Vec<Point2i>,
+}
+
+impl Default for CoordinatesConfig {
+    fn default() -> Self {
+        Self {
+            char_select: Point2i::new(1737, 132),
+            start_game: Point2i::new(1758, 1050),
+            minimap_pixel: Point2i::new(1832, 26),
+            exit_menu: Point2i::new(319, 20),
+            exit_confirm_1: Point2i::new(963, 601),
+            exit_confirm_2: Point2i::new(898, 599),
+            waypoints: default_waypoints(),
+        }
+    }
+}
+
+pub fn default_waypoints() -> Vec<Point2i> {
+    vec![
+        Point2i::new(425, 18),
+        Point2i::new(1407, 72),
+        Point2i::new(663, 354),
+        Point2i::new(663, 353),
+        Point2i::new(878, 53),
+        Point2i::new(1711, 167),
+        Point2i::new(1711, 168),
+        Point2i::new(1309, 390),
+        Point2i::new(1132, 185),
+        Point2i::new(1131, 185),
+        Point2i::new(422, 381),
+        Point2i::new(422, 380),
+        Point2i::new(653, 102),
+        Point2i::new(474, 398),
+        Point2i::new(578, 316),
+        Point2i::new(578, 315),
+        Point2i::new(578, 316),
+        Point2i::new(578, 315),
+        Point2i::new(401, 386),
+        Point2i::new(401, 387),
+        Point2i::new(474, 92),
+        Point2i::new(751, 424),
+        Point2i::new(211, 157),
+        Point2i::new(211, 158),
+        Point2i::new(211, 157),
+        Point2i::new(566, 119),
+    ]
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BotConfig {
+    pub start_delay_secs: u32,
+    pub load_wait_secs: u32,
+    pub tomb_minutes: u32,
+    pub pixel_check_interval_secs: u32,
+    pub click_delay_ms: u64,
+    pub move_pre_delay_ms: u64,
+    pub move_post_delay_ms: u64,
+    pub buff_delay_ms: u64,
+    pub force_move_key: String,
+    pub buff_keys: String,
+    pub pixel_mode: PixelMode,
+    pub pixel_black_threshold: u8,
+    pub max_runs: u32,
+    pub auto_stop_minutes: u32,
+    pub max_consecutive_fails: u32,
+    pub only_when_game_active: bool,
+    pub window_title_filter: String,
+    pub keep_pc_awake: bool,
+    pub scale_to_screen: bool,
+    pub write_log_file: bool,
+    pub save_main_dir: String,
+    pub coords: CoordinatesConfig,
+}
+
+impl Default for BotConfig {
+    fn default() -> Self {
+        Self {
+            start_delay_secs: 10,
+            load_wait_secs: 10,
+            tomb_minutes: 10,
+            pixel_check_interval_secs: 15,
+            click_delay_ms: 2000,
+            move_pre_delay_ms: 500,
+            move_post_delay_ms: 2000,
+            buff_delay_ms: 1000,
+            force_move_key: "o".to_string(),
+            buff_keys: "1, 2, 3".to_string(),
+            pixel_mode: PixelMode::AnyNonZero,
+            pixel_black_threshold: 0,
+            max_runs: 0,
+            auto_stop_minutes: 0,
+            max_consecutive_fails: 5,
+            only_when_game_active: true,
+            window_title_filter: "Titan Quest".to_string(),
+            keep_pc_awake: true,
+            scale_to_screen: true,
+            write_log_file: true,
+            save_main_dir: String::new(),
+            coords: CoordinatesConfig::default(),
+        }
+    }
+}
+
+impl BotConfig {
+    pub fn exe_dir() -> PathBuf {
+        std::env::current_exe()
+            .ok()
+            .and_then(|p| p.parent().map(PathBuf::from))
+            .unwrap_or_else(|| PathBuf::from("."))
+    }
+
+    pub fn config_path() -> PathBuf {
+        Self::exe_dir().join("tq-thanatos.json")
+    }
+
+    pub fn log_path() -> PathBuf {
+        Self::exe_dir().join("tq-thanatos.log")
+    }
+
+    pub fn load() -> Self {
+        let path = Self::config_path();
+        if let Ok(raw) = std::fs::read_to_string(path) {
+            if let Ok(mut cfg) = serde_json::from_str::<BotConfig>(&raw) {
+                if cfg.coords.waypoints.is_empty() {
+                    cfg.coords.waypoints = default_waypoints();
+                }
+                return cfg;
+            }
+        }
+        Self::default()
+    }
+
+    pub fn save(&self) -> Result<(), String> {
+        let path = Self::config_path();
+        let pretty = serde_json::to_string_pretty(self).map_err(|e| e.to_string())?;
+        std::fs::write(path, pretty).map_err(|e| e.to_string())
+    }
+
+    pub fn map_point(&self, pt: Point2i, screen: (i32, i32)) -> (i32, i32) {
+        if !self.scale_to_screen || screen.0 <= 0 || screen.1 <= 0 {
+            return (pt.x, pt.y);
+        }
+        let x = ((pt.x as f64) * (screen.0 as f64) / (BASE_WIDTH as f64)).round() as i32;
+        let y = ((pt.y as f64) * (screen.1 as f64) / (BASE_HEIGHT as f64)).round() as i32;
+        (x, y)
+    }
+
+    pub fn unmap_point(&self, x: i32, y: i32, screen: (i32, i32)) -> Point2i {
+        if !self.scale_to_screen || screen.0 <= 0 || screen.1 <= 0 {
+            return Point2i::new(x, y);
+        }
+        let bx = ((x as f64) * (BASE_WIDTH as f64) / (screen.0 as f64)).round() as i32;
+        let by = ((y as f64) * (BASE_HEIGHT as f64) / (screen.1 as f64)).round() as i32;
+        Point2i::new(bx, by)
+    }
+
+    pub fn parsed_force_move_char(&self) -> Result<char, String> {
+        let trimmed = self.force_move_key.trim();
+        let mut chars = trimmed.chars();
+        let ch = chars
+            .next()
+            .ok_or_else(|| "Укажите клавишу Force Move (по умолчанию o)".to_string())?;
+        if chars.next().is_some() {
+            return Err("Клавиша Force Move должна быть одним символом (например: o)".to_string());
+        }
+        Ok(ch)
+    }
+
+    pub fn is_custom_route(&self) -> bool {
+        self.coords.waypoints != default_waypoints()
+    }
+
+    pub fn parsed_buff_chars(&self) -> Vec<char> {
+        self.buff_keys
+            .split(|c: char| c == ',' || c == ';' || c.is_whitespace())
+            .filter_map(|part| {
+                let mut chars = part.chars();
+                let ch = chars.next()?;
+                if chars.next().is_none() {
+                    Some(ch)
+                } else {
+                    None
+                }
+            })
+            .collect()
+    }
+}
