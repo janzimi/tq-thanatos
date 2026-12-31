@@ -1170,8 +1170,8 @@ impl ThanatosApp {
 
                 ui.add_space(6.0);
                 egui::Grid::new("coords_grid")
-                    .num_columns(4)
-                    .spacing([10.0, 6.0])
+                    .num_columns(5)
+                    .spacing([8.0, 6.0])
                     .show(ui, |ui| {
                         changed |= coord_row(
                             ui,
@@ -1495,6 +1495,22 @@ impl ThanatosApp {
                         }
                         ui.end_row();
 
+                        ui.label("Ожидание выхода в меню:");
+                        if ui
+                            .add(
+                                egui::DragValue::new(&mut self.config.exit_wait_secs)
+                                    .range(1..=30)
+                                    .suffix(" сек"),
+                            )
+                            .on_hover_text(
+                                "Пауза после подтверждения выхода в главное меню (защищает от подвисаний игры ночью).",
+                            )
+                            .changed()
+                        {
+                            changed = true;
+                        }
+                        ui.end_row();
+
                         ui.label("Время фарма на точке (0 = сразу повтор):");
                         if ui
                             .add(
@@ -1780,7 +1796,7 @@ impl ThanatosApp {
 
             ui.label(egui::RichText::new("3. Запуск через моды / Свою игру (опционально)").strong());
             ui.label("- Если нужно запускаться через мод (например, xmax) и в меню требуются 1–2 лишних клика — открой «Маршрут -> Калибровка кнопок меню и запуск через моды».");
-            ui.label("- Включи «Мод / доп. клик 1» (и при необходимости 2), захвати точки кнопкой F9 и выбери порядок кликов (до выбора персонажа, после «Начать» или раздельно).");
+            ui.label("- Включи «Мод / доп. клик 1» (и при необходимости 2), захвати точки кнопкой F9, задай паузу «Ждать: 2–5 сек» перед каждой кнопкой мода и выбери порядок кликов.");
             ui.add_space(8.0);
 
             ui.label(egui::RichText::new("4. Настрой время и запускай").strong());
@@ -1845,6 +1861,7 @@ fn coord_row(
             bot.arm_capture(Some(target));
         }
     }
+    ui.label("");
     ui.end_row();
     changed
 }
@@ -1894,6 +1911,18 @@ fn optional_coord_row(
             bot.arm_capture(Some(target));
         }
     }
+    if ui
+        .add(
+            egui::DragValue::new(&mut opt.delay_before_secs)
+                .range(0..=30)
+                .prefix("Ждать: ")
+                .suffix(" сек"),
+        )
+        .on_hover_text("Пауза перед нажатием этой кнопки (обычно 2–5 сек для загрузки экрана мода)")
+        .changed()
+    {
+        changed = true;
+    }
     ui.end_row();
     changed
 }
@@ -1926,8 +1955,8 @@ fn main() -> eframe::Result {
 
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([680.0, 640.0])
-            .with_min_inner_size([620.0, 540.0]),
+            .with_inner_size([710.0, 650.0])
+            .with_min_inner_size([660.0, 540.0]),
         ..Default::default()
     };
 

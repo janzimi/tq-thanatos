@@ -39,9 +39,11 @@ impl Waypoint {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct OptionalClick {
     pub enabled: bool,
     pub point: Point2i,
+    pub delay_before_secs: u32,
 }
 
 impl Default for OptionalClick {
@@ -49,6 +51,7 @@ impl Default for OptionalClick {
         Self {
             enabled: false,
             point: Point2i::new(960, 540),
+            delay_before_secs: 3,
         }
     }
 }
@@ -163,6 +166,7 @@ pub fn default_waypoints() -> Vec<Waypoint> {
 pub struct BotConfig {
     pub start_delay_secs: u32,
     pub load_wait_secs: u32,
+    pub exit_wait_secs: u32,
     pub tomb_minutes: u32,
     pub pixel_check_interval_secs: u32,
     pub click_delay_ms: u64,
@@ -192,6 +196,7 @@ impl Default for BotConfig {
         Self {
             start_delay_secs: 8,
             load_wait_secs: 7,
+            exit_wait_secs: 5,
             tomb_minutes: 10,
             pixel_check_interval_secs: 15,
             click_delay_ms: 1500,

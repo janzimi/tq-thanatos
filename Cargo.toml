@@ -1,6 +1,6 @@
 [package]
 name = "tq-thanatos"
-version = "1.4.0"
+version = "1.4.1"
 edition = "2021"
 build = "build.rs"
 description = "Portable GUI Bot of Thanatos for Titan Quest (500,000 kills achievement)"

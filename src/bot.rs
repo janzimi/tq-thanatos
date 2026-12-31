@@ -864,54 +864,81 @@ impl BotController {
                 g.snapshot.elapsed_secs = session_start.elapsed().as_secs();
             }
 
-            // 1. Вход в игру (с учётом опциональных кликов для модов)
+            // 1. Вход в игру (с учётом опциональных кликов для модов и их задержек)
             self.push_log(format!("Забег #{}: вход в игру", run_no));
-            let mut enter_steps: Vec<(Point2i, &str)> = Vec::with_capacity(4);
+            let mut enter_steps: Vec<(Point2i, &str, u32)> = Vec::with_capacity(4);
             let m1 = cfg.coords.mod_click_1;
             let m2 = cfg.coords.mod_click_2;
             match cfg.coords.mod_clicks_order {
                 ExtraClicksOrder::BeforeChar => {
                     if m1.enabled {
-                        enter_steps.push((m1.point, "мод / доп. клик 1"));
+                        enter_steps.push((m1.point, "мод / доп. клик 1", m1.delay_before_secs));
                     }
                     if m2.enabled {
-                        enter_steps.push((m2.point, "мод / доп. клик 2"));
+                        enter_steps.push((m2.point, "мод / доп. клик 2", m2.delay_before_secs));
                     }
-                    enter_steps.push((cfg.coords.char_select, "выбор персонажа"));
-                    enter_steps.push((cfg.coords.start_game, "кнопка «Начать»"));
+                    enter_steps.push((cfg.coords.char_select, "выбор персонажа", 0));
+                    enter_steps.push((cfg.coords.start_game, "кнопка «Начать»", 0));
                 }
                 ExtraClicksOrder::AfterStart => {
-                    enter_steps.push((cfg.coords.char_select, "выбор персонажа"));
-                    enter_steps.push((cfg.coords.start_game, "кнопка «Начать»"));
+                    enter_steps.push((cfg.coords.char_select, "выбор персонажа", 0));
+                    enter_steps.push((cfg.coords.start_game, "кнопка «Начать»", 0));
                     if m1.enabled {
-                        enter_steps.push((m1.point, "мод / доп. клик 1"));
+                        enter_steps.push((m1.point, "мод / доп. клик 1", m1.delay_before_secs));
                     }
                     if m2.enabled {
-                        enter_steps.push((m2.point, "мод / доп. клик 2"));
+                        enter_steps.push((m2.point, "мод / доп. клик 2", m2.delay_before_secs));
                     }
                 }
                 ExtraClicksOrder::Split => {
                     if m1.enabled {
-                        enter_steps.push((m1.point, "мод / доп. клик 1"));
+                        enter_steps.push((m1.point, "мод / доп. клик 1", m1.delay_before_secs));
                     }
-                    enter_steps.push((cfg.coords.char_select, "выбор персонажа"));
-                    enter_steps.push((cfg.coords.start_game, "кнопка «Начать»"));
+                    enter_steps.push((cfg.coords.char_select, "выбор персонажа", 0));
+                    enter_steps.push((cfg.coords.start_game, "кнопка «Начать»", 0));
                     if m2.enabled {
-                        enter_steps.push((m2.point, "мод / доп. клик 2"));
+                        enter_steps.push((m2.point, "мод / доп. клик 2", m2.delay_before_secs));
                     }
                 }
             }
 
             let total_enter = enter_steps.len().max(1);
             let mut enter_ok = true;
-            for (idx, (pt, label)) in enter_steps.into_iter().enumerate() {
+            for idx in 0..enter_steps.len() {
+                let (pt, label, delay_before_secs) = enter_steps[idx];
                 let frac = (idx + 1) as f32 / total_enter as f32;
+                if delay_before_secs > 0 {
+                    self.push_log(format!(
+                        "Ожидание {} сек перед «{}»",
+                        delay_before_secs, label
+                    ));
+                    self.set_phase(
+                        BotState::Running,
+                        format!("Ожидание {} сек перед «{}»", delay_before_secs, label),
+                        0.02 + 0.06 * frac,
+                    );
+                    if !self.sleep_active_ms(&cfg, session_start, (delay_before_secs as u64) * 1000)
+                    {
+                        enter_ok = false;
+                        break;
+                    }
+                }
+
+                let next_has_custom_delay = enter_steps
+                    .get(idx + 1)
+                    .is_some_and(|&(_, _, next_delay)| next_delay > 0);
+                let after_ms = if next_has_custom_delay {
+                    200
+                } else {
+                    cfg.click_delay_ms
+                };
+
                 self.set_phase(
                     BotState::Running,
                     format!("Вход в игру: {}", label),
                     0.02 + 0.06 * frac,
                 );
-                if !self.click_point(&cfg, session_start, pt, cfg.click_delay_ms, label) {
+                if !self.click_point(&cfg, session_start, pt, after_ms, label) {
                     enter_ok = false;
                     break;
                 }
@@ -1048,7 +1075,7 @@ impl BotController {
                 consecutive_fails = 0;
             }
 
-            // 5. Выход в главное меню
+            // 5. Выход в главное меню (с запасом времени на выгрузку мира)
             self.push_log(format!("Забег #{}: выход в главное меню", run_no));
             let exit_pts = [
                 (cfg.coords.exit_menu, "меню выхода (1/3)"),
@@ -1060,15 +1087,27 @@ impl BotController {
                 self.set_phase(
                     BotState::Running,
                     format!("Выход в главное меню ({}/3)", idx + 1),
-                    0.90 + 0.03 * ((idx + 1) as f32),
+                    0.90 + 0.025 * ((idx + 1) as f32),
                 );
-                if !self.click_point(&cfg, session_start, *pt, cfg.click_delay_ms, label) {
+                let after_ms = if idx == 2 { 300 } else { cfg.click_delay_ms };
+                if !self.click_point(&cfg, session_start, *pt, after_ms, label) {
                     exit_ok = false;
                     break;
                 }
             }
             if !exit_ok {
                 break;
+            }
+
+            if cfg.exit_wait_secs > 0 {
+                self.set_phase(
+                    BotState::Running,
+                    format!("Ожидание выхода в меню ({} сек)", cfg.exit_wait_secs),
+                    0.98,
+                );
+                if !self.sleep_active_ms(&cfg, session_start, (cfg.exit_wait_secs as u64) * 1000) {
+                    break;
+                }
             }
 
             completed += 1;
