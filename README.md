@@ -1,35 +1,85 @@
-# Titan Quest — Bot of Thanatos (v1.4.2)
+# Titan Quest — Bot of Thanatos (v1.5.0)
 
-Портативная Windows-утилита на Rust для автоматического фарма достижения `Avatar of Thanatos` (500 000 убийств) в Titan Quest.
-Один `.exe`-файл без консоли, Python и установщика; если при сборке рядом с `Cargo.toml` лежит папка `_Firewall`, персонаж встраивается внутрь бинарника.
+**English** | [Русский](README.ru.md)
 
-## Возможности
-- **Библиотека маршрутов и обмен (`routes\*.json`):** сохраняй маршруты с описанием (Акт, Фонтан возрождения, Локация/пещера, Скорость игры, Заметка), делись ими файлом или в один клик через буфер обмена (**Поделиться** / **Импорт**). Встроено 4 базовых маршрута (включая проверенный 12-шаговый ночной маршрут на башнях в Сфинксе в Гизе — ~20 000 убийств за 11 часов).
-- **Умная запись по `F9` с реальным ритмом:** при записи каждого шага запоминается реальная пауза между нажатиями `F9` (короткие повороты и длинные перебежки воспроизводятся точно так, как прошёл игрок). При желании можно переключиться на единую паузу.
-- **Поддержка запуска через моды / Свою игру:** в калибровке добавлены 2 опциональные точки меню (`Мод / доп. клик 1` и `2`) с индивидуальной паузой перед каждым кликом (`0–30 сек`, по умолчанию `3 сек`) и выбором порядка кликов; отдельная пауза на выход в главное меню (`5 сек`) защищает ночной фарм от лагов.
-- **Два режима фарма:** ожидание на точке со спавнерами (`1–60 мин`) или быстрые цикличные забеги по плотной локации (`0 мин` = сразу перезаход после маршрута).
-- **Чистый интерфейс и диагностика:** 4 вкладки (**Запуск**, **Маршрут**, **Настройки**, **Инструкция**), быстрый **Тест от фонтана**, установщик `_Firewall` в один клик, авто-масштабирование (FullHD / 2K / 4K), автопауза при потере фокуса, кнопки **Скопировать лог** и **Открыть файл лога**.
+Portable Windows GUI utility written in Rust (`eframe`/`egui`) for automatically farming the **Avatar of Thanatos** achievement (500,000 kills) in *Titan Quest Anniversary Edition*.
 
-## Требования в игре
-- Режим экрана: **«В окне без рамки» (Borderless)** (рекомендуется для FullHD, 2K и 4K).
-- Размер интерфейса (`HUD Size`): `Normal`.
-- Клавиша принудительного движения (`Force Move`): `O`.
+Single portable `.exe` with no console window, no Python runtime, and no installer. The `_Firewall` character save is embedded directly into the binary at build time (or loaded from a `_Firewall` folder next to the `.exe`).
 
-## Быстрый старт
-1. Закрой Titan Quest и запусти `tq-thanatos-v1.4.2.exe`.
-2. При желании установи `_Firewall` на вкладке **Запуск** или **Настройки**.
-3. На вкладке **Маршрут** выбери встроенный маршрут, импортируй чужой или запиши свой по `F9` (сохрани с указанием Акта, Фонтана и Локации в `routes\`).
-4. Если запускаешься через моды (например, `xmax`) — включи и захвати по `F9` 1–2 доп. клика в **Маршрут -> Калибровка кнопок меню и запуск через моды**.
-5. Проверь пробег кнопкой **Тест от фонтана**, затем перейди на экран выбора персонажа и нажми **Запустить фарм** (или `F6` в игре).
+- **GitHub:** https://github.com/janzimi/tq-thanatos
+- **GitVerse (mirror):** https://gitverse.ru/1oblivka/tq-thanatos
 
-## Горячие клавиши
-- `F6` — старт / выход из паузы.
-- `F8` — пауза / продолжить.
-- `F9` — запись шага маршрута или захват кнопки в калибровке.
-- `F10` — безопасная остановка / завершение записи маршрута.
+---
 
-## Сборка из исходников (Windows PowerShell)
-1. При необходимости положи папку `_Firewall` в корень проекта рядом с `Cargo.toml`.
-2. Разблокируй скрипты: `Unblock-File .\scripts\*.ps1`
-3. Проверь код и собери релиз: `.\scripts\check.ps1` и `.\scripts\build.ps1`
-4. Портативный файл появится в `dist\tq-thanatos-v1.4.2.exe`.
+## Features
+
+- **Bilingual UI (EN / RU):** automatically detects Windows system language (Russian on Russian Windows, English everywhere else) with an instant `RU` / `EN` toggle in the top bar and an `Auto / Русский / English` selector in Settings.
+- **Route Library & Sharing (`routes\*.json`):** save routes with metadata (Act/DLC, Rebirth Fountain, Location/Cave, Game Speed, Notes) and share them as JSON files or one-click via clipboard (**Share** / **Import**).
+- **Smart F9 Recording with Real Timing:** captures the real pause between `F9` presses so tight turns and long sprints replay naturally; optionally switchable to a fixed step delay.
+- **Mod / Custom Quest Support:** 2 optional extra menu clicks (`Mod / extra click 1` and `2`) with individual pre-click delays (`0–30 s`), configurable click order, and a dedicated exit-to-menu wait (`5 s` default) for overnight stability.
+- **Two Farming Modes:** wait at infinite-spawner spots (`1–60 min`) or run fast loop clears (`0 min` = exit to menu immediately after finishing the route).
+- **Built-in `_Firewall` Installer & Diagnostics:** one-click save installation with automatic backups (`SaveData\_Backups`), 1080p/1440p/4K coordinate auto-scaling, auto-pause when Titan Quest loses focus, single-pass **Test from Fountain**, and one-click log copy/open.
+
+---
+
+## Built-in Verified Routes
+
+Tested on a 4K display (`3840x2160`, Borderless Windowed) across long unattended runs:
+
+| Route | Act | Mode | Spot Wait | Verified Result |
+| :--- | :--- | :--- | ---: | :--- |
+| **Giza: Sphinx — Towers (12 steps)** | Act II — Egypt | Vanilla (no mods) | 15 min | 20 & 21 consecutive runs, 0 errors (~20,000 kills in 11h) |
+| **Parnassus — Mod Route (21 steps)** | Act I — Greece | Mod (+2 menu clicks) | 0 min | 145 consecutive runs in 3h 49m, 0 errors (~94 s/run) |
+
+---
+
+## In-Game Requirements
+
+- **Display Mode:** Borderless Windowed (recommended for 1080p, 1440p, and 4K).
+- **HUD Size:** `Normal`.
+- **Force Move Key:** `O` (in game keybindings).
+
+---
+
+## Quick Start
+
+1. Close Titan Quest and launch `tq-thanatos-v1.5.0.exe`.
+2. *(Optional)* Click **Install `_Firewall`** on the **Start** or **Settings** tab.
+3. On the **Route** tab, pick a built-in route, import one from clipboard, or record your own with `F9` (`F10` to finish) and save it to `routes\`.
+4. *(Optional, for mods like `xmax`)* Open **Route -> Menu button calibration & mod launch**, enable 1–2 extra clicks, capture their coordinates with `F9`, and set pre-click delays (`2–5 s`).
+5. Stand at the fountain and verify the path using **Test from Fountain**, then switch to the character select screen and click **Start Farm** (or press `F6` in-game).
+
+---
+
+## Hotkeys
+
+- `F6` — Start / resume from pause.
+- `F8` — Pause / resume.
+- `F9` — Record route waypoint or capture menu button in calibration.
+- `F10` — Safe stop / finish route recording.
+
+---
+
+## Building from Source (Windows PowerShell)
+
+1. Install the Rust toolchain (`rustup` / `cargo`).
+2. Ensure `_Firewall` is in the repository root next to `Cargo.toml` if you want it embedded into the `.exe`.
+3. Unblock helper scripts once: `Unblock-File .\scripts\*.ps1`
+4. Run lints and build the portable binary:
+   - `.\scripts\check.ps1`
+   - `.\scripts\build.ps1`
+5. The portable executable will be created at `dist\tq-thanatos-v1.5.0.exe`.
+
+---
+
+## Credits & References
+
+- **Original Inspiration & `_Firewall` Save:** inspired by Carnisthor's original script — [Carnisthor/Bot-of-Thanatos](https://github.com/Carnisthor/Bot-of-Thanatos/) and the [100% Achievements Steam Guide](https://steamcommunity.com/sharedfiles/filedetails/?id=3228874229).
+- **Testing & Verified Routes:** special thanks to **[Franco](https://steamcommunity.com/id/francowf/)** for long-run testing, mod timing feedback, and verified routes.
+- **Mod Guide:** [Steam guide about the mod](https://steamcommunity.com/sharedfiles/filedetails/?id=2816828263).
+
+---
+
+## License
+
+Released under the [MIT License](LICENSE).

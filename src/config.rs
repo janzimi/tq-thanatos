@@ -1,3 +1,4 @@
+use crate::i18n::Lang;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
@@ -33,6 +34,14 @@ impl Waypoint {
         }
     }
 
+    pub const fn with_delay(x: i32, y: i32, delay_ms: u64) -> Self {
+        Self {
+            x,
+            y,
+            delay_ms: Some(delay_ms),
+        }
+    }
+
     pub const fn point(self) -> Point2i {
         Point2i::new(self.x, self.y)
     }
@@ -56,6 +65,14 @@ impl Default for OptionalClick {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum UiLanguage {
+    #[default]
+    Auto,
+    Ru,
+    En,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ExtraClicksOrder {
     BeforeChar,
@@ -64,11 +81,20 @@ pub enum ExtraClicksOrder {
 }
 
 impl ExtraClicksOrder {
-    pub fn label(self) -> &'static str {
+    pub fn label(self, lang: Lang) -> &'static str {
         match self {
-            ExtraClicksOrder::BeforeChar => "До входа (Мод 1 -> Мод 2 -> Персонаж -> Начать)",
-            ExtraClicksOrder::AfterStart => "После входа (Персонаж -> Начать -> Мод 1 -> Мод 2)",
-            ExtraClicksOrder::Split => "Раздельно (Мод 1 -> Персонаж -> Начать -> Мод 2)",
+            ExtraClicksOrder::BeforeChar => lang.tr(
+                "До входа (Мод 1 -> Мод 2 -> Персонаж -> Начать)",
+                "Before start (Mod 1 -> Mod 2 -> Character -> Start)",
+            ),
+            ExtraClicksOrder::AfterStart => lang.tr(
+                "После входа (Персонаж -> Начать -> Мод 1 -> Мод 2)",
+                "After start (Character -> Start -> Mod 1 -> Mod 2)",
+            ),
+            ExtraClicksOrder::Split => lang.tr(
+                "Раздельно (Мод 1 -> Персонаж -> Начать -> Мод 2)",
+                "Split (Mod 1 -> Character -> Start -> Mod 2)",
+            ),
         }
     }
 }
@@ -81,11 +107,20 @@ pub enum PixelMode {
 }
 
 impl PixelMode {
-    pub fn label(self) -> &'static str {
+    pub fn label(self, lang: Lang) -> &'static str {
         match self {
-            PixelMode::AnyNonZero => "Точный (любой канал > порога)",
-            PixelMode::AllNonZero => "Как в run_bot.py (все 3 канала > порога)",
-            PixelMode::Disabled => "Выключена (ждать полное время)",
+            PixelMode::AnyNonZero => lang.tr(
+                "Точный (любой канал > порога)",
+                "Strict (any RGB channel > threshold)",
+            ),
+            PixelMode::AllNonZero => lang.tr(
+                "Как в run_bot.py (все 3 канала > порога)",
+                "Legacy run_bot.py (all 3 channels > threshold)",
+            ),
+            PixelMode::Disabled => lang.tr(
+                "Выключена (ждать полное время)",
+                "Disabled (wait full duration)",
+            ),
         }
     }
 
@@ -132,32 +167,18 @@ impl Default for CoordinatesConfig {
 
 pub fn default_waypoints() -> Vec<Waypoint> {
     vec![
-        Waypoint::new(425, 18),
-        Waypoint::new(1407, 72),
-        Waypoint::new(663, 354),
-        Waypoint::new(663, 353),
-        Waypoint::new(878, 53),
-        Waypoint::new(1711, 167),
-        Waypoint::new(1711, 168),
-        Waypoint::new(1309, 390),
-        Waypoint::new(1132, 185),
-        Waypoint::new(1131, 185),
-        Waypoint::new(422, 381),
-        Waypoint::new(422, 380),
-        Waypoint::new(653, 102),
-        Waypoint::new(474, 398),
-        Waypoint::new(578, 316),
-        Waypoint::new(578, 315),
-        Waypoint::new(578, 316),
-        Waypoint::new(578, 315),
-        Waypoint::new(401, 386),
-        Waypoint::new(401, 387),
-        Waypoint::new(474, 92),
-        Waypoint::new(751, 424),
-        Waypoint::new(211, 157),
-        Waypoint::new(211, 158),
-        Waypoint::new(211, 157),
-        Waypoint::new(566, 119),
+        Waypoint::new(1463, 736),
+        Waypoint::new(1557, 281),
+        Waypoint::new(1054, 212),
+        Waypoint::new(569, 211),
+        Waypoint::new(243, 593),
+        Waypoint::new(215, 883),
+        Waypoint::new(298, 837),
+        Waypoint::new(217, 798),
+        Waypoint::new(338, 800),
+        Waypoint::new(344, 804),
+        Waypoint::new(467, 147),
+        Waypoint::new(450, 358),
     ]
 }
 
@@ -188,6 +209,7 @@ pub struct BotConfig {
     pub write_log_file: bool,
     pub save_main_dir: String,
     pub active_route_name: String,
+    pub language: UiLanguage,
     pub coords: CoordinatesConfig,
 }
 
@@ -197,12 +219,12 @@ impl Default for BotConfig {
             start_delay_secs: 8,
             load_wait_secs: 7,
             exit_wait_secs: 5,
-            tomb_minutes: 10,
+            tomb_minutes: 15,
             pixel_check_interval_secs: 15,
             click_delay_ms: 1500,
-            move_pre_delay_ms: 350,
-            move_post_delay_ms: 1600,
-            use_recorded_step_delays: true,
+            move_pre_delay_ms: 500,
+            move_post_delay_ms: 2000,
+            use_recorded_step_delays: false,
             buff_delay_ms: 800,
             force_move_key: "o".to_string(),
             buff_keys: "1, 2, 3".to_string(),
@@ -217,7 +239,8 @@ impl Default for BotConfig {
             scale_to_screen: true,
             write_log_file: true,
             save_main_dir: String::new(),
-            active_route_name: String::new(),
+            active_route_name: "Гиза: Сфинкс — башни (12 шагов)".to_string(),
+            language: UiLanguage::Auto,
             coords: CoordinatesConfig::default(),
         }
     }
@@ -276,14 +299,30 @@ impl BotConfig {
         Point2i::new(bx, by)
     }
 
-    pub fn parsed_force_move_char(&self) -> Result<char, String> {
+    pub fn effective_lang(&self) -> Lang {
+        match self.language {
+            UiLanguage::Auto => Lang::system_default(),
+            UiLanguage::Ru => Lang::Ru,
+            UiLanguage::En => Lang::En,
+        }
+    }
+
+    pub fn parsed_force_move_char(&self, lang: Lang) -> Result<char, String> {
         let trimmed = self.force_move_key.trim();
         let mut chars = trimmed.chars();
-        let ch = chars
-            .next()
-            .ok_or_else(|| "Укажите клавишу Force Move (по умолчанию o)".to_string())?;
+        let ch = chars.next().ok_or_else(|| {
+            lang.tr(
+                "Укажите клавишу Force Move (по умолчанию o)",
+                "Specify the Force Move key (default: o)",
+            )
+            .to_string()
+        })?;
         if chars.next().is_some() {
-            return Err("Клавиша Force Move должна быть одним символом (например: o)".to_string());
+            let msg = lang.tr(
+                "Клавиша Force Move должна быть одним символом (например: o)",
+                "Force Move key must be a single character (for example: o)",
+            );
+            return Err(msg.to_string());
         }
         Ok(ch)
     }

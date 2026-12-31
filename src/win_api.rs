@@ -114,6 +114,7 @@ mod platform {
         fn SetThreadExecutionState(es_flags: u32) -> u32;
         fn GlobalLock(h_mem: *mut c_void) -> *mut c_void;
         fn GlobalUnlock(h_mem: *mut c_void) -> i32;
+        fn GetUserDefaultUILanguage() -> u16;
     }
 
     #[link(name = "shell32")]
@@ -180,6 +181,11 @@ mod platform {
         unsafe {
             SetProcessDPIAware();
         }
+    }
+
+    pub fn is_system_russian() -> bool {
+        let lang_id = unsafe { GetUserDefaultUILanguage() };
+        (lang_id & 0x03FF) == 0x0019
     }
 
     pub fn screen_resolution() -> (i32, i32) {
@@ -317,7 +323,7 @@ mod platform {
         unsafe { SendInput(1, &input, size_of::<Input>() as i32) > 0 }
     }
 
-    pub fn char_to_vk_and_scan(ch: char) -> Result<(u16, u16), String> {
+    pub fn char_to_vk_and_scan(ch: char) -> Option<(u16, u16)> {
         let vk = match ch {
             'a'..='z' => ch.to_ascii_uppercase() as u16,
             'A'..='Z' => ch as u16,
@@ -326,16 +332,13 @@ mod platform {
             _ => {
                 let res = unsafe { VkKeyScanW(ch as u16) };
                 if res == -1 {
-                    return Err(format!(
-                        "Не удалось определить код клавиши '{}' в текущей раскладке",
-                        ch
-                    ));
+                    return None;
                 }
                 (res & 0xFF) as u16
             }
         };
         let scan = unsafe { MapVirtualKeyW(vk as u32, MAPVK_VK_TO_VSC) } as u16;
-        Ok((vk, scan))
+        Some((vk, scan))
     }
 }
 
@@ -356,6 +359,9 @@ mod platform {
     pub const VK_F10: i32 = 0x79;
 
     pub fn init_dpi_awareness() {}
+    pub fn is_system_russian() -> bool {
+        false
+    }
     pub fn screen_resolution() -> (i32, i32) {
         (1920, 1080)
     }
@@ -384,13 +390,14 @@ mod platform {
     pub fn send_key_raw(_vk: u16, _scan: u16, _up: bool) -> bool {
         true
     }
-    pub fn char_to_vk_and_scan(ch: char) -> Result<(u16, u16), String> {
-        Ok((ch as u16, 0))
+    pub fn char_to_vk_and_scan(ch: char) -> Option<(u16, u16)> {
+        Some((ch as u16, 0))
     }
 }
 
 pub use platform::{
     active_window_title, char_to_vk_and_scan, documents_dir, get_clipboard_text, get_cursor_pos,
-    get_pixel, init_dpi_awareness, is_vk_down, screen_resolution, send_key_raw, send_mouse_left,
-    send_mouse_move_abs, set_cursor_pos, set_keep_awake, VK_F10, VK_F6, VK_F8, VK_F9,
+    get_pixel, init_dpi_awareness, is_system_russian, is_vk_down, screen_resolution, send_key_raw,
+    send_mouse_left, send_mouse_move_abs, set_cursor_pos, set_keep_awake, VK_F10, VK_F6, VK_F8,
+    VK_F9,
 };

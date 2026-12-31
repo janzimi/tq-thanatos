@@ -1,0 +1,27 @@
+# Normalize line endings across Windows and Unix
+* text=auto eol=lf
+
+# Rust, docs, and config files use LF
+*.rs text eol=lf
+*.toml text eol=lf
+*.lock text eol=lf
+*.md text eol=lf
+*.json text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+.gitignore text eol=lf
+.gitattributes text eol=lf
+LICENSE text eol=lf
+
+# Windows PowerShell 5.1 scripts use CRLF
+*.ps1 text eol=crlf
+
+# Binary save assets inside _Firewall (never alter line endings)
+_Firewall/** binary
+*.chr binary
+*.bin binary
+*.map binary
+*.que binary
+*.myw binary
+*.dat binary
+*.exe binary

@@ -1,4 +1,5 @@
 use crate::config::BotConfig;
+use crate::i18n::Lang;
 use crate::win_api;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
@@ -27,30 +28,51 @@ impl FirewallSource {
         !matches!(self, FirewallSource::Missing)
     }
 
-    pub fn summary(&self) -> String {
+    pub fn summary(&self, lang: Lang) -> String {
         match self {
             FirewallSource::Embedded {
                 file_count,
                 total_bytes,
-            } => format!(
-                "Встроен в .exe ({} файлов, {}) — готово к распространению одним файлом",
-                file_count,
-                format_bytes(*total_bytes)
-            ),
+            } => {
+                let size = format_bytes(*total_bytes, lang);
+                match lang {
+                    Lang::Ru => format!(
+                        "Встроен в .exe ({} файлов, {}) — готово к распространению одним файлом",
+                        file_count, size
+                    ),
+                    Lang::En => format!(
+                        "Embedded in .exe ({} files, {}) — ready as a single portable file",
+                        file_count, size
+                    ),
+                }
+            }
             FirewallSource::External {
                 dir,
                 file_count,
                 total_bytes,
-            } => format!(
-                "Внешняя папка {} ({} файлов, {})",
-                dir.display(),
-                file_count,
-                format_bytes(*total_bytes)
-            ),
-            FirewallSource::Missing => {
-                "Не найден: положи _Firewall в корень проекта перед сборкой или рядом с .exe"
-                    .to_string()
+            } => {
+                let size = format_bytes(*total_bytes, lang);
+                match lang {
+                    Lang::Ru => format!(
+                        "Внешняя папка {} ({} файлов, {})",
+                        dir.display(),
+                        file_count,
+                        size
+                    ),
+                    Lang::En => format!(
+                        "External folder {} ({} files, {})",
+                        dir.display(),
+                        file_count,
+                        size
+                    ),
+                }
             }
+            FirewallSource::Missing => lang
+                .tr(
+                    "Не найден: положи _Firewall в корень проекта перед сборкой или рядом с .exe",
+                    "Not found: place _Firewall in the project root before building or next to the .exe",
+                )
+                .to_string(),
         }
     }
 }
@@ -179,20 +201,28 @@ pub fn inspect_save_dir(save_dir: &Path) -> SaveStatus {
     }
 }
 
+fn err_create_dir(path: &Path, err: &std::io::Error, lang: Lang) -> String {
+    match lang {
+        Lang::Ru => format!("Не удалось создать папку {}: {}", path.display(), err),
+        Lang::En => format!("Failed to create folder {}: {}", path.display(), err),
+    }
+}
+
 pub fn install_firewall(
     source: &FirewallSource,
     save_dir: &Path,
     make_backup: bool,
+    lang: Lang,
 ) -> Result<InstallReport, String> {
     if !source.is_available() {
-        return Err(
-            "Источник _Firewall не найден. Положи папку _Firewall рядом с .exe или пересобери проект с ней."
-                .to_string(),
+        let msg = lang.tr(
+            "Источник _Firewall не найден. Положи папку _Firewall рядом с .exe или пересобери проект с ней.",
+            "_Firewall source not found. Place _Firewall next to the .exe or rebuild with it included.",
         );
+        return Err(msg.to_string());
     }
 
-    fs::create_dir_all(save_dir)
-        .map_err(|e| format!("Не удалось создать папку {}: {}", save_dir.display(), e))?;
+    fs::create_dir_all(save_dir).map_err(|e| err_create_dir(save_dir, &e, lang))?;
 
     let target_dir = save_dir.join(FIREWALL_FOLDER);
     let mut backup_dir: Option<PathBuf> = None;
@@ -203,26 +233,35 @@ pub fn install_firewall(
             .map(|d| d.as_secs())
             .unwrap_or(0);
         let backups_root = save_dir.parent().unwrap_or(save_dir).join("_Backups");
-        fs::create_dir_all(&backups_root).map_err(|e| {
-            format!(
+        fs::create_dir_all(&backups_root).map_err(|e| match lang {
+            Lang::Ru => format!(
                 "Не удалось создать папку резервных копий {}: {}",
                 backups_root.display(),
                 e
-            )
+            ),
+            Lang::En => format!(
+                "Failed to create backups folder {}: {}",
+                backups_root.display(),
+                e
+            ),
         })?;
         let candidate = backups_root.join(format!("{}_{}", FIREWALL_FOLDER, ts));
-        fs::rename(&target_dir, &candidate).map_err(|e| {
-            format!(
+        fs::rename(&target_dir, &candidate).map_err(|e| match lang {
+            Lang::Ru => format!(
                 "Не удалось перенести старую папку _Firewall в резервную копию (закрой Titan Quest!): {}",
                 e
-            )
+            ),
+            Lang::En => format!(
+                "Failed to move old _Firewall to backup (close Titan Quest first!): {}",
+                e
+            ),
         })?;
         backup_dir = Some(candidate);
     }
 
     let write_res = match source {
-        FirewallSource::Embedded { .. } => write_embedded_files(&target_dir),
-        FirewallSource::External { dir, .. } => write_external_files(dir, &target_dir),
+        FirewallSource::Embedded { .. } => write_embedded_files(&target_dir, lang),
+        FirewallSource::External { dir, .. } => write_external_files(dir, &target_dir, lang),
         FirewallSource::Missing => unreachable!(),
     };
 
@@ -243,7 +282,7 @@ pub fn install_firewall(
     }
 }
 
-fn safe_rel_path(rel_posix: &str) -> Result<PathBuf, String> {
+fn safe_rel_path(rel_posix: &str, lang: Lang) -> Result<PathBuf, String> {
     let mut out = PathBuf::new();
     for part in rel_posix.split('/') {
         if part.is_empty() || part == "." {
@@ -254,40 +293,48 @@ fn safe_rel_path(rel_posix: &str) -> Result<PathBuf, String> {
             match comp {
                 Component::Normal(s) => out.push(s),
                 _ => {
-                    return Err(format!(
-                        "Небезопасный относительный путь в ресурсах: {}",
-                        rel_posix
-                    ))
+                    return Err(match lang {
+                        Lang::Ru => {
+                            format!("Небезопасный относительный путь в ресурсах: {}", rel_posix)
+                        }
+                        Lang::En => format!("Unsafe relative path in assets: {}", rel_posix),
+                    });
                 }
             }
         }
     }
     if out.as_os_str().is_empty() {
-        return Err(format!("Пустой путь в ресурсах: {}", rel_posix));
+        return Err(match lang {
+            Lang::Ru => format!("Пустой путь в ресурсах: {}", rel_posix),
+            Lang::En => format!("Empty path in assets: {}", rel_posix),
+        });
     }
     Ok(out)
 }
 
-fn write_embedded_files(target_dir: &Path) -> Result<(usize, u64), String> {
-    fs::create_dir_all(target_dir)
-        .map_err(|e| format!("Не удалось создать {}: {}", target_dir.display(), e))?;
+fn write_embedded_files(target_dir: &Path, lang: Lang) -> Result<(usize, u64), String> {
+    fs::create_dir_all(target_dir).map_err(|e| err_create_dir(target_dir, &e, lang))?;
 
     let mut files_written = 0usize;
     let mut bytes_written = 0u64;
 
     for &(rel_posix, bytes) in EMBEDDED_FIREWALL_FILES {
-        let rel = safe_rel_path(rel_posix)?;
+        let rel = safe_rel_path(rel_posix, lang)?;
         let dest = target_dir.join(rel);
         if let Some(parent) = dest.parent() {
-            fs::create_dir_all(parent)
-                .map_err(|e| format!("Не удалось создать папку {}: {}", parent.display(), e))?;
+            fs::create_dir_all(parent).map_err(|e| err_create_dir(parent, &e, lang))?;
         }
-        fs::write(&dest, bytes).map_err(|e| {
-            format!(
+        fs::write(&dest, bytes).map_err(|e| match lang {
+            Lang::Ru => format!(
                 "Не удалось записать {} (возможно, файл занят Titan Quest): {}",
                 dest.display(),
                 e
-            )
+            ),
+            Lang::En => format!(
+                "Failed to write {} (Titan Quest may be using the file): {}",
+                dest.display(),
+                e
+            ),
         })?;
         files_written += 1;
         bytes_written += bytes.len() as u64;
@@ -296,9 +343,12 @@ fn write_embedded_files(target_dir: &Path) -> Result<(usize, u64), String> {
     Ok((files_written, bytes_written))
 }
 
-fn write_external_files(src_dir: &Path, target_dir: &Path) -> Result<(usize, u64), String> {
-    fs::create_dir_all(target_dir)
-        .map_err(|e| format!("Не удалось создать {}: {}", target_dir.display(), e))?;
+fn write_external_files(
+    src_dir: &Path,
+    target_dir: &Path,
+    lang: Lang,
+) -> Result<(usize, u64), String> {
+    fs::create_dir_all(target_dir).map_err(|e| err_create_dir(target_dir, &e, lang))?;
 
     let mut list = Vec::new();
     collect_external_files(src_dir, src_dir, 0, &mut list);
@@ -310,16 +360,21 @@ fn write_external_files(src_dir: &Path, target_dir: &Path) -> Result<(usize, u64
     for (rel, src_file) in list {
         let dest = target_dir.join(&rel);
         if let Some(parent) = dest.parent() {
-            fs::create_dir_all(parent)
-                .map_err(|e| format!("Не удалось создать папку {}: {}", parent.display(), e))?;
+            fs::create_dir_all(parent).map_err(|e| err_create_dir(parent, &e, lang))?;
         }
-        let copied = fs::copy(&src_file, &dest).map_err(|e| {
-            format!(
+        let copied = fs::copy(&src_file, &dest).map_err(|e| match lang {
+            Lang::Ru => format!(
                 "Не удалось скопировать {} -> {}: {}",
                 src_file.display(),
                 dest.display(),
                 e
-            )
+            ),
+            Lang::En => format!(
+                "Failed to copy {} -> {}: {}",
+                src_file.display(),
+                dest.display(),
+                e
+            ),
         })?;
         files_written += 1;
         bytes_written += copied;
@@ -379,13 +434,17 @@ fn count_files(dir: &Path) -> usize {
     total
 }
 
-pub fn open_folder_in_explorer(path: &Path) -> Result<(), String> {
+pub fn open_folder_in_explorer(path: &Path, lang: Lang) -> Result<(), String> {
     let mut target = path.to_path_buf();
     while !target.exists() {
         if let Some(parent) = target.parent() {
             target = parent.to_path_buf();
         } else {
-            return Err("Не удалось найти существующую родительскую папку".to_string());
+            let msg = lang.tr(
+                "Не удалось найти существующую родительскую папку",
+                "Failed to find an existing parent folder",
+            );
+            return Err(msg.to_string());
         }
     }
 
@@ -394,22 +453,31 @@ pub fn open_folder_in_explorer(path: &Path) -> Result<(), String> {
         std::process::Command::new("explorer.exe")
             .arg(&target)
             .spawn()
-            .map_err(|e| format!("Не удалось открыть Проводник: {}", e))?;
+            .map_err(|e| match lang {
+                Lang::Ru => format!("Не удалось открыть Проводник: {}", e),
+                Lang::En => format!("Failed to open File Explorer: {}", e),
+            })?;
         Ok(())
     }
 
     #[cfg(not(windows))]
     {
-        Err(format!(
-            "Открытие папки поддерживается только на Windows ({})",
-            target.display()
-        ))
+        Err(match lang {
+            Lang::Ru => format!(
+                "Открытие папки поддерживается только на Windows ({})",
+                target.display()
+            ),
+            Lang::En => format!(
+                "Opening folders is supported on Windows only ({})",
+                target.display()
+            ),
+        })
     }
 }
 
-pub fn open_file_or_folder_in_explorer(path: &Path) -> Result<(), String> {
+pub fn open_file_or_folder_in_explorer(path: &Path, lang: Lang) -> Result<(), String> {
     if !path.is_file() {
-        return open_folder_in_explorer(path);
+        return open_folder_in_explorer(path, lang);
     }
 
     #[cfg(windows)]
@@ -418,25 +486,38 @@ pub fn open_file_or_folder_in_explorer(path: &Path) -> Result<(), String> {
         std::process::Command::new("explorer.exe")
             .arg(select_arg)
             .spawn()
-            .map_err(|e| format!("Не удалось открыть Проводник: {}", e))?;
+            .map_err(|e| match lang {
+                Lang::Ru => format!("Не удалось открыть Проводник: {}", e),
+                Lang::En => format!("Failed to open File Explorer: {}", e),
+            })?;
         Ok(())
     }
 
     #[cfg(not(windows))]
     {
-        Err(format!(
-            "Открытие файла поддерживается только на Windows ({})",
-            path.display()
-        ))
+        Err(match lang {
+            Lang::Ru => format!(
+                "Открытие файла поддерживается только на Windows ({})",
+                path.display()
+            ),
+            Lang::En => format!(
+                "Opening files is supported on Windows only ({})",
+                path.display()
+            ),
+        })
     }
 }
 
-pub fn format_bytes(bytes: u64) -> String {
+pub fn format_bytes(bytes: u64, lang: Lang) -> String {
     if bytes < 1024 {
-        format!("{} Б", bytes)
+        format!("{} {}", bytes, lang.tr("Б", "B"))
     } else if bytes < 1024 * 1024 {
-        format!("{:.1} КБ", (bytes as f64) / 1024.0)
+        format!("{:.1} {}", (bytes as f64) / 1024.0, lang.tr("КБ", "KB"))
     } else {
-        format!("{:.2} МБ", (bytes as f64) / (1024.0 * 1024.0))
+        format!(
+            "{:.2} {}",
+            (bytes as f64) / (1024.0 * 1024.0),
+            lang.tr("МБ", "MB")
+        )
     }
 }

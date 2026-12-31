@@ -1,4 +1,5 @@
 use crate::config::{BotConfig, ExtraClicksOrder, PixelMode, Point2i, Waypoint};
+use crate::i18n::Lang;
 use crate::win_api;
 use std::collections::VecDeque;
 use std::fs::OpenOptions;
@@ -45,16 +46,22 @@ pub enum CaptureTarget {
 }
 
 impl CaptureTarget {
-    pub fn label(self) -> &'static str {
+    pub fn label(self, lang: Lang) -> &'static str {
         match self {
-            CaptureTarget::ModClick1 => "Мод / доп. клик 1",
-            CaptureTarget::ModClick2 => "Мод / доп. клик 2",
-            CaptureTarget::CharSelect => "Выбор персонажа",
-            CaptureTarget::StartGame => "Кнопка «Начать игру»",
-            CaptureTarget::MinimapPixel => "Пиксель миникарты",
-            CaptureTarget::ExitMenu => "Кнопка меню выхода (1/3)",
-            CaptureTarget::ExitConfirm1 => "Выход в главное меню (2/3)",
-            CaptureTarget::ExitConfirm2 => "Подтверждение выхода (3/3)",
+            CaptureTarget::ModClick1 => lang.tr("Мод / доп. клик 1", "Mod / extra click 1"),
+            CaptureTarget::ModClick2 => lang.tr("Мод / доп. клик 2", "Mod / extra click 2"),
+            CaptureTarget::CharSelect => lang.tr("Выбор персонажа", "Character select"),
+            CaptureTarget::StartGame => lang.tr("Кнопка «Начать игру»", "Start Game button"),
+            CaptureTarget::MinimapPixel => lang.tr("Пиксель миникарты", "Minimap pixel"),
+            CaptureTarget::ExitMenu => {
+                lang.tr("Кнопка меню выхода (1/3)", "Exit menu button (1/3)")
+            }
+            CaptureTarget::ExitConfirm1 => {
+                lang.tr("Выход в главное меню (2/3)", "Exit to main menu (2/3)")
+            }
+            CaptureTarget::ExitConfirm2 => {
+                lang.tr("Подтверждение выхода (3/3)", "Confirm exit (3/3)")
+            }
         }
     }
 }
@@ -91,11 +98,14 @@ pub struct BotSnapshot {
     pub logs: VecDeque<String>,
 }
 
-impl Default for BotSnapshot {
-    fn default() -> Self {
+const READY_RU: &str = "Готов к запуску";
+const READY_EN: &str = "Ready to start";
+
+impl BotSnapshot {
+    pub fn default_for(lang: Lang) -> Self {
         Self {
             state: BotState::Idle,
-            phase_text: "Готов к запуску".to_string(),
+            phase_text: lang.tr(READY_RU, READY_EN).to_string(),
             progress: 0.0,
             current_run: 0,
             completed_runs: 0,
@@ -111,6 +121,12 @@ impl Default for BotSnapshot {
             minimap_rgb: None,
             logs: VecDeque::with_capacity(120),
         }
+    }
+}
+
+impl Default for BotSnapshot {
+    fn default() -> Self {
+        Self::default_for(Lang::system_default())
     }
 }
 
@@ -150,10 +166,11 @@ impl Drop for SessionCleanup {
 
 impl BotController {
     pub fn new(config: BotConfig) -> Self {
+        let lang = config.effective_lang();
         let controller = Self {
             shared: Arc::new(Mutex::new(Shared {
                 config,
-                snapshot: BotSnapshot::default(),
+                snapshot: BotSnapshot::default_for(lang),
                 capture_target: None,
                 captured_result: None,
                 record_events: Vec::new(),
@@ -172,9 +189,22 @@ impl BotController {
         controller
     }
 
+    fn lang(&self) -> Lang {
+        self.shared
+            .lock()
+            .map(|g| g.config.effective_lang())
+            .unwrap_or_else(|_| Lang::system_default())
+    }
+
     pub fn update_config(&self, config: BotConfig) {
+        let lang = config.effective_lang();
         if let Ok(mut g) = self.shared.lock() {
             g.config = config;
+            if g.snapshot.state == BotState::Idle
+                && (g.snapshot.phase_text == READY_RU || g.snapshot.phase_text == READY_EN)
+            {
+                g.snapshot.phase_text = lang.tr(READY_RU, READY_EN).to_string();
+            }
         }
     }
 
@@ -206,12 +236,16 @@ impl BotController {
         if !self.run_active.load(Ordering::SeqCst) {
             return;
         }
+        let lang = self.lang();
         let was_paused = self.paused.fetch_xor(true, Ordering::SeqCst);
         if !was_paused {
             release_stuck_inputs();
-            self.push_log("Пауза (нажмите F8 или кнопку для продолжения)");
+            self.push_log(lang.tr(
+                "Пауза (нажмите F8 или кнопку для продолжения)",
+                "Paused (press F8 or the button to resume)",
+            ));
         } else {
-            self.push_log("Работа продолжена");
+            self.push_log(lang.tr("Работа продолжена", "Resumed"));
         }
     }
 
@@ -261,10 +295,12 @@ impl BotController {
             g.record_events.clear();
             g.record_last_press = None;
         }
+        let lang = self.lang();
         self.route_recording.store(true, Ordering::SeqCst);
-        self.push_log(
+        self.push_log(lang.tr(
             "Запись маршрута включена: наводи курсор в игре и жми F9 на каждом шаге (F10 — стоп)",
-        );
+            "Route recording started: aim cursor in game and press F9 at each step (F10 to stop)",
+        ));
     }
 
     pub fn set_route_record_move(&self, move_hero: bool) {
@@ -281,7 +317,11 @@ impl BotController {
                         .push(RecordEvent::FinishLast { last_delay_ms });
                 }
             }
-            self.push_log("Запись маршрута завершена — сохрани маршрут и описание");
+            let lang = self.lang();
+            self.push_log(lang.tr(
+                "Запись маршрута завершена — сохрани маршрут и описание",
+                "Route recording finished — save the route and its description",
+            ));
         }
     }
 
@@ -378,7 +418,8 @@ impl BotController {
 
                 if f6 && !prev_f6 {
                     if !ctrl.run_active.load(Ordering::SeqCst) {
-                        ctrl.push_log("Горячая клавиша F6: запуск");
+                        let lang = ctrl.lang();
+                        ctrl.push_log(lang.tr("Горячая клавиша F6: запуск", "Hotkey F6: start"));
                         ctrl.start(true);
                     } else if ctrl.paused.load(Ordering::SeqCst) {
                         ctrl.toggle_pause();
@@ -389,7 +430,11 @@ impl BotController {
                 }
                 if f10 && !prev_f10 {
                     if ctrl.run_active.load(Ordering::SeqCst) {
-                        ctrl.push_log("Горячая клавиша F10: безопасная остановка");
+                        let lang = ctrl.lang();
+                        ctrl.push_log(lang.tr(
+                            "Горячая клавиша F10: безопасная остановка",
+                            "Hotkey F10: safe stop",
+                        ));
                         ctrl.stop();
                     } else if ctrl.is_route_recording() {
                         ctrl.stop_route_recording();
@@ -403,6 +448,7 @@ impl BotController {
                             let (stored, prev_delay_ms, move_key) =
                                 if let Ok(mut g) = ctrl.shared.lock() {
                                     let pt = g.config.unmap_point(cx, cy, screen);
+                                    let lang = g.config.effective_lang();
                                     let prev_delay = g.record_last_press.map(|prev_t| {
                                         let dt = now.duration_since(prev_t).as_millis() as u64;
                                         dt.saturating_sub(190).clamp(250, 8000)
@@ -413,21 +459,31 @@ impl BotController {
                                         y: pt.y,
                                         prev_delay_ms: prev_delay,
                                     });
-                                    (pt, prev_delay, g.config.parsed_force_move_char().ok())
+                                    (pt, prev_delay, g.config.parsed_force_move_char(lang).ok())
                                 } else {
                                     (Point2i::new(cx, cy), None, None)
                                 };
+                            let lang = ctrl.lang();
                             let delay_note = match prev_delay_ms {
-                                Some(ms) => format!(" | пауза пред. шага: {} мс", ms),
+                                Some(ms) => match lang {
+                                    Lang::Ru => format!(" | пауза пред. шага: {} мс", ms),
+                                    Lang::En => format!(" | prev step delay: {} ms", ms),
+                                },
                                 None => String::new(),
                             };
-                            ctrl.push_log(format!(
-                                "F9 [маршрут]: ({}, {}) -> база ({}, {}){}",
-                                cx, cy, stored.x, stored.y, delay_note
-                            ));
+                            ctrl.push_log(match lang {
+                                Lang::Ru => format!(
+                                    "F9 [маршрут]: ({}, {}) -> база ({}, {}){}",
+                                    cx, cy, stored.x, stored.y, delay_note
+                                ),
+                                Lang::En => format!(
+                                    "F9 [route]: ({}, {}) -> base ({}, {}){}",
+                                    cx, cy, stored.x, stored.y, delay_note
+                                ),
+                            });
                             if ctrl.route_record_move.load(Ordering::SeqCst) {
                                 if let Some(ch) = move_key {
-                                    if let Ok((vk, scan)) = win_api::char_to_vk_and_scan(ch) {
+                                    if let Some((vk, scan)) = win_api::char_to_vk_and_scan(ch) {
                                         let _ = win_api::send_key_raw(vk, scan, false);
                                         thread::sleep(Duration::from_millis(80));
                                         let _ = win_api::send_key_raw(vk, scan, true);
@@ -446,14 +502,25 @@ impl BotController {
                             } else {
                                 Point2i::new(cx, cy)
                             };
-                            ctrl.push_log(format!(
-                                "F9: захвачено ({}, {}) -> сохранено ({}, {}) для «{}»",
-                                cx,
-                                cy,
-                                stored.x,
-                                stored.y,
-                                target.label()
-                            ));
+                            let lang = ctrl.lang();
+                            ctrl.push_log(match lang {
+                                Lang::Ru => format!(
+                                    "F9: захвачено ({}, {}) -> сохранено ({}, {}) для «{}»",
+                                    cx,
+                                    cy,
+                                    stored.x,
+                                    stored.y,
+                                    target.label(lang)
+                                ),
+                                Lang::En => format!(
+                                    "F9: captured ({}, {}) -> saved ({}, {}) for \"{}\"",
+                                    cx,
+                                    cy,
+                                    stored.x,
+                                    stored.y,
+                                    target.label(lang)
+                                ),
+                            });
                         }
                     }
                 }
@@ -526,9 +593,11 @@ impl BotController {
                 }
             }
             if should_log {
-                self.push_log(
+                let lang = self.lang();
+                self.push_log(lang.tr(
                     "ВНИМАНИЕ: Windows заблокировала ввод (SendInput/SetCursorPos=0). Запусти программу от имени администратора!",
-                );
+                    "WARNING: Windows blocked input (SendInput/SetCursorPos=0). Run the program as Administrator!",
+                ));
             }
         }
     }
@@ -552,6 +621,7 @@ impl BotController {
         let mut logged_wait = false;
         let mut saved_phase: Option<String> = None;
         while self.is_active() {
+            let lang = self.lang();
             if let Ok(mut g) = self.shared.lock() {
                 g.snapshot.elapsed_secs = session_start.elapsed().as_secs();
             }
@@ -563,7 +633,9 @@ impl BotController {
                         saved_phase = Some(g.snapshot.phase_text.clone());
                     }
                     g.snapshot.state = BotState::Paused;
-                    g.snapshot.phase_text = "Пауза (F8 — продолжить)".to_string();
+                    g.snapshot.phase_text = lang
+                        .tr("Пауза (F8 — продолжить)", "Paused (F8 to resume)")
+                        .to_string();
                 }
                 thread::sleep(Duration::from_millis(50));
                 continue;
@@ -573,15 +645,21 @@ impl BotController {
                 release_stuck_inputs();
                 let current_title = win_api::active_window_title();
                 let title_display = if current_title.trim().is_empty() {
-                    "нет / рабочий стол"
+                    lang.tr("нет / рабочий стол", "none / desktop")
                 } else {
                     current_title.trim()
                 };
                 let filter_display = cfg.window_title_filter.trim();
-                let wait_msg = format!(
-                    "Ждём окно «{}» (активно: «{}»)",
-                    filter_display, title_display
-                );
+                let wait_msg = match lang {
+                    Lang::Ru => format!(
+                        "Ждём окно «{}» (активно: «{}»)",
+                        filter_display, title_display
+                    ),
+                    Lang::En => format!(
+                        "Waiting for \"{}\" window (active: \"{}\")",
+                        filter_display, title_display
+                    ),
+                };
                 if !logged_wait {
                     self.push_log(&wait_msg);
                     logged_wait = true;
@@ -598,7 +676,10 @@ impl BotController {
             }
 
             if logged_wait {
-                self.push_log("Окно игры активно — продолжаем");
+                self.push_log(lang.tr(
+                    "Окно игры активно — продолжаем",
+                    "Game window is active — resuming",
+                ));
             }
             if let Ok(mut g) = self.shared.lock() {
                 if let Some(prev) = saved_phase.take() {
@@ -643,7 +724,14 @@ impl BotController {
             return false;
         }
 
-        self.push_log(format!("Клик ({}, {}) — {}", x, y, label));
+        let lang = cfg.effective_lang();
+        self.push_log(format!(
+            "{} ({}, {}) — {}",
+            lang.tr("Клик", "Click"),
+            x,
+            y,
+            label
+        ));
         LEFT_MOUSE_DOWN.store(true, Ordering::SeqCst);
         self.note_send_result(win_api::send_mouse_left(false));
         let ok = self.sleep_active_ms(cfg, session_start, 110);
@@ -726,28 +814,47 @@ impl BotController {
 
     fn run_session(&self) {
         let cfg = self.current_config();
+        let lang = cfg.effective_lang();
 
-        let force_char = match cfg.parsed_force_move_char() {
+        let force_char = match cfg.parsed_force_move_char(lang) {
             Ok(c) => c,
             Err(e) => {
                 if let Ok(mut g) = self.shared.lock() {
                     g.snapshot.last_error = Some(e.clone());
                     g.snapshot.state = BotState::Idle;
                 }
-                self.push_log(format!("Ошибка настроек: {}", e));
+                self.push_log(format!(
+                    "{}: {}",
+                    lang.tr("Ошибка настроек", "Settings error"),
+                    e
+                ));
                 self.run_active.store(false, Ordering::SeqCst);
                 return;
             }
         };
 
         let (move_vk, move_scan) = match win_api::char_to_vk_and_scan(force_char) {
-            Ok(pair) => pair,
-            Err(e) => {
+            Some(pair) => pair,
+            None => {
+                let e = match lang {
+                    Lang::Ru => format!(
+                        "Не удалось определить код клавиши '{}' в текущей раскладке",
+                        force_char
+                    ),
+                    Lang::En => format!(
+                        "Could not determine key code for '{}' in current layout",
+                        force_char
+                    ),
+                };
                 if let Ok(mut g) = self.shared.lock() {
                     g.snapshot.last_error = Some(e.clone());
                     g.snapshot.state = BotState::Idle;
                 }
-                self.push_log(format!("Ошибка клавиши Force Move: {}", e));
+                self.push_log(format!(
+                    "{}: {}",
+                    lang.tr("Ошибка клавиши Force Move", "Force Move key error"),
+                    e
+                ));
                 self.run_active.store(false, Ordering::SeqCst);
                 return;
             }
@@ -756,9 +863,18 @@ impl BotController {
         let mut buff_pairs = Vec::new();
         for ch in cfg.parsed_buff_chars() {
             match win_api::char_to_vk_and_scan(ch) {
-                Ok(pair) => buff_pairs.push((ch, pair.0, pair.1)),
-                Err(e) => {
-                    self.push_log(format!("Пропущена клавиша баффа '{}': {}", ch, e));
+                Some(pair) => buff_pairs.push((ch, pair.0, pair.1)),
+                None => {
+                    self.push_log(match lang {
+                        Lang::Ru => format!(
+                            "Пропущена клавиша баффа '{}': не найден код в текущей раскладке",
+                            ch
+                        ),
+                        Lang::En => format!(
+                            "Skipped buff key '{}': key code not found in current layout",
+                            ch
+                        ),
+                    });
                 }
             }
         }
@@ -790,24 +906,39 @@ impl BotController {
 
         if delay > 0 {
             let prompt = if test_only {
-                format!(
-                    "Тест маршрута через {} сек — перейди в игру (персонаж у фонтана)!",
-                    delay
-                )
+                match lang {
+                    Lang::Ru => format!(
+                        "Тест маршрута через {} сек — перейди в игру (персонаж у фонтана)!",
+                        delay
+                    ),
+                    Lang::En => format!(
+                        "Route test in {}s — switch to the game (hero at fountain)!",
+                        delay
+                    ),
+                }
             } else {
-                format!(
-                    "Отсчёт {} сек — переключись в главное меню Titan Quest!",
-                    delay
-                )
+                match lang {
+                    Lang::Ru => format!(
+                        "Отсчёт {} сек — переключись в главное меню Titan Quest!",
+                        delay
+                    ),
+                    Lang::En => {
+                        format!("Starting in {}s — switch to Titan Quest main menu!", delay)
+                    }
+                }
             };
             self.push_log(&prompt);
             for rem in (1..=delay).rev() {
                 if !self.is_active() {
                     break;
                 }
+                let phase_lang = self.lang();
                 self.set_phase(
                     BotState::Countdown(rem),
-                    format!("Старт через {} сек — переключись в Titan Quest", rem),
+                    match phase_lang {
+                        Lang::Ru => format!("Старт через {} сек — переключись в Titan Quest", rem),
+                        Lang::En => format!("Starting in {}s — switch to Titan Quest", rem),
+                    },
                     0.0,
                 );
                 let mut left = 1000u64;
@@ -820,26 +951,42 @@ impl BotController {
         }
 
         if !self.is_active() {
-            self.set_phase(BotState::Idle, "Остановлен до запуска", 0.0);
-            self.push_log("Остановлен до запуска");
+            let stopped_msg = self
+                .lang()
+                .tr("Остановлен до запуска", "Stopped before start");
+            self.set_phase(BotState::Idle, stopped_msg, 0.0);
+            self.push_log(stopped_msg);
             return;
         }
 
         let session_start = Instant::now();
         if test_only {
-            self.push_log(format!(
-                "Тест маршрута от фонтана (v{}, {} точек)",
-                env!("CARGO_PKG_VERSION"),
-                cfg.coords.waypoints.len()
-            ));
+            self.push_log(match lang {
+                Lang::Ru => format!(
+                    "Тест маршрута от фонтана (v{}, {} точек)",
+                    env!("CARGO_PKG_VERSION"),
+                    cfg.coords.waypoints.len()
+                ),
+                Lang::En => format!(
+                    "Testing route from fountain (v{}, {} waypoints)",
+                    env!("CARGO_PKG_VERSION"),
+                    cfg.coords.waypoints.len()
+                ),
+            });
             self.run_test_route_once(&cfg, session_start, move_vk, move_scan, &buff_pairs);
             return;
         }
 
-        self.push_log(format!(
-            "Сессия Bot of Thanatos v{} запущена",
-            env!("CARGO_PKG_VERSION")
-        ));
+        self.push_log(match lang {
+            Lang::Ru => format!(
+                "Сессия Bot of Thanatos v{} запущена",
+                env!("CARGO_PKG_VERSION")
+            ),
+            Lang::En => format!(
+                "Bot of Thanatos v{} session started",
+                env!("CARGO_PKG_VERSION")
+            ),
+        });
 
         let mut run_no: u32 = 1;
         let mut completed: u32 = 0;
@@ -848,14 +995,21 @@ impl BotController {
 
         while self.is_active() {
             let cfg = self.current_config();
+            let lang = cfg.effective_lang();
 
             if cfg.auto_stop_minutes > 0
                 && session_start.elapsed().as_secs() >= (cfg.auto_stop_minutes as u64) * 60
             {
-                self.push_log(format!(
-                    "Достигнут лимит времени ({} мин) — автоостановка",
-                    cfg.auto_stop_minutes
-                ));
+                self.push_log(match lang {
+                    Lang::Ru => format!(
+                        "Достигнут лимит времени ({} мин) — автоостановка",
+                        cfg.auto_stop_minutes
+                    ),
+                    Lang::En => format!(
+                        "Time limit reached ({} min) — auto-stop",
+                        cfg.auto_stop_minutes
+                    ),
+                });
                 break;
             }
 
@@ -865,39 +1019,46 @@ impl BotController {
             }
 
             // 1. Вход в игру (с учётом опциональных кликов для модов и их задержек)
-            self.push_log(format!("Забег #{}: вход в игру", run_no));
+            self.push_log(match lang {
+                Lang::Ru => format!("Забег #{}: вход в игру", run_no),
+                Lang::En => format!("Run #{}: entering game", run_no),
+            });
+            let lbl_mod1 = lang.tr("мод / доп. клик 1", "mod / extra click 1");
+            let lbl_mod2 = lang.tr("мод / доп. клик 2", "mod / extra click 2");
+            let lbl_char = lang.tr("выбор персонажа", "character select");
+            let lbl_start = lang.tr("кнопка «Начать»", "Start button");
             let mut enter_steps: Vec<(Point2i, &str, u32)> = Vec::with_capacity(4);
             let m1 = cfg.coords.mod_click_1;
             let m2 = cfg.coords.mod_click_2;
             match cfg.coords.mod_clicks_order {
                 ExtraClicksOrder::BeforeChar => {
                     if m1.enabled {
-                        enter_steps.push((m1.point, "мод / доп. клик 1", m1.delay_before_secs));
+                        enter_steps.push((m1.point, lbl_mod1, m1.delay_before_secs));
                     }
                     if m2.enabled {
-                        enter_steps.push((m2.point, "мод / доп. клик 2", m2.delay_before_secs));
+                        enter_steps.push((m2.point, lbl_mod2, m2.delay_before_secs));
                     }
-                    enter_steps.push((cfg.coords.char_select, "выбор персонажа", 0));
-                    enter_steps.push((cfg.coords.start_game, "кнопка «Начать»", 0));
+                    enter_steps.push((cfg.coords.char_select, lbl_char, 0));
+                    enter_steps.push((cfg.coords.start_game, lbl_start, 0));
                 }
                 ExtraClicksOrder::AfterStart => {
-                    enter_steps.push((cfg.coords.char_select, "выбор персонажа", 0));
-                    enter_steps.push((cfg.coords.start_game, "кнопка «Начать»", 0));
+                    enter_steps.push((cfg.coords.char_select, lbl_char, 0));
+                    enter_steps.push((cfg.coords.start_game, lbl_start, 0));
                     if m1.enabled {
-                        enter_steps.push((m1.point, "мод / доп. клик 1", m1.delay_before_secs));
+                        enter_steps.push((m1.point, lbl_mod1, m1.delay_before_secs));
                     }
                     if m2.enabled {
-                        enter_steps.push((m2.point, "мод / доп. клик 2", m2.delay_before_secs));
+                        enter_steps.push((m2.point, lbl_mod2, m2.delay_before_secs));
                     }
                 }
                 ExtraClicksOrder::Split => {
                     if m1.enabled {
-                        enter_steps.push((m1.point, "мод / доп. клик 1", m1.delay_before_secs));
+                        enter_steps.push((m1.point, lbl_mod1, m1.delay_before_secs));
                     }
-                    enter_steps.push((cfg.coords.char_select, "выбор персонажа", 0));
-                    enter_steps.push((cfg.coords.start_game, "кнопка «Начать»", 0));
+                    enter_steps.push((cfg.coords.char_select, lbl_char, 0));
+                    enter_steps.push((cfg.coords.start_game, lbl_start, 0));
                     if m2.enabled {
-                        enter_steps.push((m2.point, "мод / доп. клик 2", m2.delay_before_secs));
+                        enter_steps.push((m2.point, lbl_mod2, m2.delay_before_secs));
                     }
                 }
             }
@@ -908,15 +1069,12 @@ impl BotController {
                 let (pt, label, delay_before_secs) = enter_steps[idx];
                 let frac = (idx + 1) as f32 / total_enter as f32;
                 if delay_before_secs > 0 {
-                    self.push_log(format!(
-                        "Ожидание {} сек перед «{}»",
-                        delay_before_secs, label
-                    ));
-                    self.set_phase(
-                        BotState::Running,
-                        format!("Ожидание {} сек перед «{}»", delay_before_secs, label),
-                        0.02 + 0.06 * frac,
-                    );
+                    let wait_msg = match lang {
+                        Lang::Ru => format!("Ожидание {} сек перед «{}»", delay_before_secs, label),
+                        Lang::En => format!("Waiting {}s before \"{}\"", delay_before_secs, label),
+                    };
+                    self.push_log(&wait_msg);
+                    self.set_phase(BotState::Running, wait_msg, 0.02 + 0.06 * frac);
                     if !self.sleep_active_ms(&cfg, session_start, (delay_before_secs as u64) * 1000)
                     {
                         enter_ok = false;
@@ -935,7 +1093,7 @@ impl BotController {
 
                 self.set_phase(
                     BotState::Running,
-                    format!("Вход в игру: {}", label),
+                    format!("{}: {}", lang.tr("Вход в игру", "Entering game"), label),
                     0.02 + 0.06 * frac,
                 );
                 if !self.click_point(&cfg, session_start, pt, after_ms, label) {
@@ -949,7 +1107,10 @@ impl BotController {
 
             self.set_phase(
                 BotState::Running,
-                format!("Ожидание загрузки мира ({} сек)", cfg.load_wait_secs),
+                match lang {
+                    Lang::Ru => format!("Ожидание загрузки мира ({} сек)", cfg.load_wait_secs),
+                    Lang::En => format!("Waiting for world load ({}s)", cfg.load_wait_secs),
+                },
                 0.10,
             );
             if !self.sleep_active_ms(&cfg, session_start, (cfg.load_wait_secs as u64) * 1000) {
@@ -958,14 +1119,20 @@ impl BotController {
 
             // 2. Активация баффов
             if !buff_pairs.is_empty() {
-                self.push_log(format!(
-                    "Забег #{}: активация баффов ({})",
-                    run_no, cfg.buff_keys
-                ));
+                self.push_log(match lang {
+                    Lang::Ru => format!("Забег #{}: активация баффов ({})", run_no, cfg.buff_keys),
+                    Lang::En => format!("Run #{}: activating buffs ({})", run_no, cfg.buff_keys),
+                });
                 for (idx, &(ch, vk, scan)) in buff_pairs.iter().enumerate() {
                     self.set_phase(
                         BotState::Running,
-                        format!("Бафф '{}' ({}/{})", ch, idx + 1, buff_pairs.len()),
+                        format!(
+                            "{} '{}' ({}/{})",
+                            lang.tr("Бафф", "Buff"),
+                            ch,
+                            idx + 1,
+                            buff_pairs.len()
+                        ),
                         0.12 + 0.03 * ((idx + 1) as f32 / buff_pairs.len() as f32),
                     );
                     if !self.press_key(&cfg, session_start, vk, scan, cfg.buff_delay_ms) {
@@ -977,19 +1144,29 @@ impl BotController {
                 }
             }
 
-            // 3. Маршрут в гробницу (26 точек)
+            // 3. Пробег по маршруту
             let total_wp = cfg.coords.waypoints.len().max(1);
-            self.push_log(format!(
-                "Забег #{}: пробег по маршруту ({} точек)",
-                run_no,
-                cfg.coords.waypoints.len()
-            ));
+            self.push_log(match lang {
+                Lang::Ru => format!(
+                    "Забег #{}: пробег по маршруту ({} точек)",
+                    run_no,
+                    cfg.coords.waypoints.len()
+                ),
+                Lang::En => format!(
+                    "Run #{}: running route ({} waypoints)",
+                    run_no,
+                    cfg.coords.waypoints.len()
+                ),
+            });
             let mut route_ok = true;
             for (idx, &wp) in cfg.coords.waypoints.iter().enumerate() {
                 let frac = (idx + 1) as f32 / total_wp as f32;
                 self.set_phase(
                     BotState::Running,
-                    format!("Маршрут: шаг {}/{}", idx + 1, total_wp),
+                    match lang {
+                        Lang::Ru => format!("Маршрут: шаг {}/{}", idx + 1, total_wp),
+                        Lang::En => format!("Route: step {}/{}", idx + 1, total_wp),
+                    },
                     0.15 + 0.30 * frac,
                 );
                 if !self.move_step(&cfg, session_start, wp, move_vk, move_scan) {
@@ -1008,21 +1185,34 @@ impl BotController {
             let mut run_failed = false;
 
             if total_wait_secs == 0 {
-                self.push_log(format!(
-                    "Забег #{}: маршрут пройден, ожидание 0 мин — сразу перезаход",
-                    run_no
-                ));
+                self.push_log(match lang {
+                    Lang::Ru => format!(
+                        "Забег #{}: маршрут пройден, ожидание 0 мин — сразу перезаход",
+                        run_no
+                    ),
+                    Lang::En => format!(
+                        "Run #{}: route complete, 0 min wait — relogging immediately",
+                        run_no
+                    ),
+                });
             } else {
-                self.push_log(format!(
-                    "Забег #{}: персонаж на точке, фарм {} мин",
-                    run_no, cfg.tomb_minutes
-                ));
+                self.push_log(match lang {
+                    Lang::Ru => format!(
+                        "Забег #{}: персонаж на точке, фарм {} мин",
+                        run_no, cfg.tomb_minutes
+                    ),
+                    Lang::En => format!(
+                        "Run #{}: hero on spot, farming {} min",
+                        run_no, cfg.tomb_minutes
+                    ),
+                });
 
                 while waited_secs < total_wait_secs {
                     if !self.wait_ready(&cfg, session_start) {
                         break;
                     }
 
+                    let step_lang = self.lang();
                     if cfg.pixel_mode != PixelMode::Disabled {
                         let screen = win_api::screen_resolution();
                         let (px, py) = cfg.map_point(cfg.coords.minimap_pixel, screen);
@@ -1031,17 +1221,24 @@ impl BotController {
                                 .pixel_mode
                                 .is_not_in_tomb(r, g, b, cfg.pixel_black_threshold)
                             {
-                                self.push_log(format!(
-                                    "Забег #{}: проверка гробницы не пройдена — RGB({},{})=({},{},{}) -> выход",
-                                    run_no, px, py, r, g, b
-                                ));
+                                self.push_log(match step_lang {
+                                    Lang::Ru => format!(
+                                        "Забег #{}: проверка гробницы не пройдена — RGB({},{})=({},{},{}) -> выход",
+                                        run_no, px, py, r, g, b
+                                    ),
+                                    Lang::En => format!(
+                                        "Run #{}: tomb check failed — RGB({},{})=({},{},{}) -> exiting",
+                                        run_no, px, py, r, g, b
+                                    ),
+                                });
                                 run_failed = true;
                                 break;
                             }
                         } else if waited_secs == 0 {
-                            self.push_log(
+                            self.push_log(step_lang.tr(
                                 "Не удалось считать пиксель миникарты — продолжаем по таймеру",
-                            );
+                                "Failed to read minimap pixel — continuing by timer",
+                            ));
                         }
                     }
 
@@ -1049,7 +1246,8 @@ impl BotController {
                     self.set_phase(
                         BotState::Running,
                         format!(
-                            "Фарм на точке: {} / {}",
+                            "{}: {} / {}",
+                            step_lang.tr("Фарм на точке", "Farming on spot"),
                             format_mm_ss(waited_secs),
                             format_mm_ss(total_wait_secs)
                         ),
@@ -1076,17 +1274,33 @@ impl BotController {
             }
 
             // 5. Выход в главное меню (с запасом времени на выгрузку мира)
-            self.push_log(format!("Забег #{}: выход в главное меню", run_no));
+            let exit_lang = self.lang();
+            self.push_log(match exit_lang {
+                Lang::Ru => format!("Забег #{}: выход в главное меню", run_no),
+                Lang::En => format!("Run #{}: exiting to main menu", run_no),
+            });
             let exit_pts = [
-                (cfg.coords.exit_menu, "меню выхода (1/3)"),
-                (cfg.coords.exit_confirm_1, "выход в гл. меню (2/3)"),
-                (cfg.coords.exit_confirm_2, "подтверждение выхода (3/3)"),
+                (
+                    cfg.coords.exit_menu,
+                    exit_lang.tr("меню выхода (1/3)", "exit menu (1/3)"),
+                ),
+                (
+                    cfg.coords.exit_confirm_1,
+                    exit_lang.tr("выход в гл. меню (2/3)", "exit to main menu (2/3)"),
+                ),
+                (
+                    cfg.coords.exit_confirm_2,
+                    exit_lang.tr("подтверждение выхода (3/3)", "confirm exit (3/3)"),
+                ),
             ];
             let mut exit_ok = true;
             for (idx, (pt, label)) in exit_pts.iter().enumerate() {
                 self.set_phase(
                     BotState::Running,
-                    format!("Выход в главное меню ({}/3)", idx + 1),
+                    match exit_lang {
+                        Lang::Ru => format!("Выход в главное меню ({}/3)", idx + 1),
+                        Lang::En => format!("Exiting to main menu ({}/3)", idx + 1),
+                    },
                     0.90 + 0.025 * ((idx + 1) as f32),
                 );
                 let after_ms = if idx == 2 { 300 } else { cfg.click_delay_ms };
@@ -1102,7 +1316,10 @@ impl BotController {
             if cfg.exit_wait_secs > 0 {
                 self.set_phase(
                     BotState::Running,
-                    format!("Ожидание выхода в меню ({} сек)", cfg.exit_wait_secs),
+                    match exit_lang {
+                        Lang::Ru => format!("Ожидание выхода в меню ({} сек)", cfg.exit_wait_secs),
+                        Lang::En => format!("Waiting for main menu ({}s)", cfg.exit_wait_secs),
+                    },
                     0.98,
                 );
                 if !self.sleep_active_ms(&cfg, session_start, (cfg.exit_wait_secs as u64) * 1000) {
@@ -1118,43 +1335,67 @@ impl BotController {
                 g.snapshot.elapsed_secs = session_start.elapsed().as_secs();
             }
 
-            self.push_log(format!(
-                "Забег #{} завершён (всего: {}, ошибок: {})",
-                run_no, completed, failed
-            ));
+            self.push_log(match exit_lang {
+                Lang::Ru => format!(
+                    "Забег #{} завершён (всего: {}, ошибок: {})",
+                    run_no, completed, failed
+                ),
+                Lang::En => format!(
+                    "Run #{} completed (total: {}, failed: {})",
+                    run_no, completed, failed
+                ),
+            });
 
             if cfg.max_consecutive_fails > 0 && consecutive_fails >= cfg.max_consecutive_fails {
-                self.push_log(format!(
-                    "Остановка: {} неудачных забегов подряд (проверь разрешение/маршрут)",
-                    consecutive_fails
-                ));
+                self.push_log(match exit_lang {
+                    Lang::Ru => format!(
+                        "Остановка: {} неудачных забегов подряд (проверь разрешение/маршрут)",
+                        consecutive_fails
+                    ),
+                    Lang::En => format!(
+                        "Stopped: {} consecutive failed runs (check resolution/route)",
+                        consecutive_fails
+                    ),
+                });
                 break;
             }
 
             if cfg.max_runs > 0 && completed >= cfg.max_runs {
-                self.push_log(format!(
-                    "Достигнут лимит забегов ({}) — готово!",
-                    cfg.max_runs
-                ));
+                self.push_log(match exit_lang {
+                    Lang::Ru => format!("Достигнут лимит забегов ({}) — готово!", cfg.max_runs),
+                    Lang::En => format!("Run limit reached ({}) — done!", cfg.max_runs),
+                });
                 break;
             }
 
             run_no += 1;
         }
 
+        let end_lang = self.lang();
         self.run_active.store(false, Ordering::SeqCst);
         self.paused.store(false, Ordering::SeqCst);
         self.set_phase(
             BotState::Idle,
-            format!("Остановлен (забегов: {}, ошибок: {})", completed, failed),
+            match end_lang {
+                Lang::Ru => format!("Остановлен (забегов: {}, ошибок: {})", completed, failed),
+                Lang::En => format!("Stopped (runs: {}, failed: {})", completed, failed),
+            },
             0.0,
         );
-        self.push_log(format!(
-            "Сессия завершена. Забегов: {}, ошибок: {}, время: {}",
-            completed,
-            failed,
-            format_hms(session_start.elapsed().as_secs())
-        ));
+        self.push_log(match end_lang {
+            Lang::Ru => format!(
+                "Сессия завершена. Забегов: {}, ошибок: {}, время: {}",
+                completed,
+                failed,
+                format_hms(session_start.elapsed().as_secs())
+            ),
+            Lang::En => format!(
+                "Session finished. Runs: {}, failed: {}, time: {}",
+                completed,
+                failed,
+                format_hms(session_start.elapsed().as_secs())
+            ),
+        });
     }
 
     fn run_test_route_once(
@@ -1165,44 +1406,72 @@ impl BotController {
         move_scan: u16,
         buff_pairs: &[(char, u16, u16)],
     ) {
+        let lang = cfg.effective_lang();
+        let aborted_msg = lang.tr("Тест маршрута прерван", "Route test aborted");
+
         if !buff_pairs.is_empty() {
-            self.push_log(format!("Тест: активация баффов ({})", cfg.buff_keys));
+            self.push_log(match lang {
+                Lang::Ru => format!("Тест: активация баффов ({})", cfg.buff_keys),
+                Lang::En => format!("Test: activating buffs ({})", cfg.buff_keys),
+            });
             for (idx, &(ch, vk, scan)) in buff_pairs.iter().enumerate() {
                 self.set_phase(
                     BotState::Running,
-                    format!("Тест: бафф '{}' ({}/{})", ch, idx + 1, buff_pairs.len()),
+                    match lang {
+                        Lang::Ru => {
+                            format!("Тест: бафф '{}' ({}/{})", ch, idx + 1, buff_pairs.len())
+                        }
+                        Lang::En => {
+                            format!("Test: buff '{}' ({}/{})", ch, idx + 1, buff_pairs.len())
+                        }
+                    },
                     0.05 + 0.10 * ((idx + 1) as f32 / buff_pairs.len() as f32),
                 );
                 if !self.press_key(cfg, session_start, vk, scan, cfg.buff_delay_ms) {
-                    self.finish_test_route("Тест маршрута прерван");
+                    self.finish_test_route(aborted_msg);
                     return;
                 }
             }
         }
 
         let total_wp = cfg.coords.waypoints.len().max(1);
-        self.push_log(format!(
-            "Тест: пробег по маршруту ({} точек)",
-            cfg.coords.waypoints.len()
-        ));
+        self.push_log(match lang {
+            Lang::Ru => format!(
+                "Тест: пробег по маршруту ({} точек)",
+                cfg.coords.waypoints.len()
+            ),
+            Lang::En => format!(
+                "Test: running route ({} waypoints)",
+                cfg.coords.waypoints.len()
+            ),
+        });
         for (idx, &wp) in cfg.coords.waypoints.iter().enumerate() {
             let frac = (idx + 1) as f32 / total_wp as f32;
             self.set_phase(
                 BotState::Running,
-                format!("Тест маршрута: шаг {}/{}", idx + 1, total_wp),
+                match lang {
+                    Lang::Ru => format!("Тест маршрута: шаг {}/{}", idx + 1, total_wp),
+                    Lang::En => format!("Route test: step {}/{}", idx + 1, total_wp),
+                },
                 0.15 + 0.80 * frac,
             );
             if !self.move_step(cfg, session_start, wp, move_vk, move_scan) {
-                self.finish_test_route("Тест маршрута прерван");
+                self.finish_test_route(aborted_msg);
                 return;
             }
         }
 
         let summary = if cfg.pixel_mode == PixelMode::Disabled {
-            format!(
-                "Тест маршрута завершён ({} шагов). Проверь глазами, что герой добежал до нужной точки.",
-                cfg.coords.waypoints.len()
-            )
+            match lang {
+                Lang::Ru => format!(
+                    "Тест маршрута завершён ({} шагов). Проверь глазами, что герой добежал до нужной точки.",
+                    cfg.coords.waypoints.len()
+                ),
+                Lang::En => format!(
+                    "Route test finished ({} steps). Visually confirm the hero reached the target spot.",
+                    cfg.coords.waypoints.len()
+                ),
+            }
         } else {
             let screen = win_api::screen_resolution();
             let (px, py) = cfg.map_point(cfg.coords.minimap_pixel, screen);
@@ -1212,18 +1481,35 @@ impl BotController {
                         .pixel_mode
                         .is_not_in_tomb(r, g, b, cfg.pixel_black_threshold)
                     {
-                        format!(
-                            "Тест завершён: проверка гробницы не пройдена — RGB({},{})=({},{},{})",
-                            px, py, r, g, b
-                        )
+                        match lang {
+                            Lang::Ru => format!(
+                                "Тест завершён: проверка гробницы не пройдена — RGB({},{})=({},{},{})",
+                                px, py, r, g, b
+                            ),
+                            Lang::En => format!(
+                                "Test finished: tomb check failed — RGB({},{})=({},{},{})",
+                                px, py, r, g, b
+                            ),
+                        }
                     } else {
-                        format!(
-                            "Тест УСПЕШЕН: персонаж в гробнице! RGB({},{})=({},{},{})",
-                            px, py, r, g, b
-                        )
+                        match lang {
+                            Lang::Ru => format!(
+                                "Тест УСПЕШЕН: персонаж в гробнице! RGB({},{})=({},{},{})",
+                                px, py, r, g, b
+                            ),
+                            Lang::En => format!(
+                                "Test PASSED: hero is in the tomb! RGB({},{})=({},{},{})",
+                                px, py, r, g, b
+                            ),
+                        }
                     }
                 }
-                None => "Тест завершён (не удалось считать пиксель миникарты)".to_string(),
+                None => lang
+                    .tr(
+                        "Тест завершён (не удалось считать пиксель миникарты)",
+                        "Test finished (failed to read minimap pixel)",
+                    )
+                    .to_string(),
             }
         };
         self.finish_test_route(&summary);
