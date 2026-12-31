@@ -84,4 +84,37 @@ fn main() {
     code.push_str("];\n");
 
     fs::write(&dest_path, code).expect("Не удалось записать firewall_assets.rs");
+
+    let assets_dir = manifest_dir.join("assets");
+    println!("cargo:rerun-if-changed={}", assets_dir.display());
+
+    let icon_rgba_path = assets_dir.join("icon_64.rgba");
+    println!("cargo:rerun-if-changed={}", icon_rgba_path.display());
+    let icon_code = if matches!(fs::metadata(&icon_rgba_path), Ok(m) if m.len() == 64 * 64 * 4) {
+        let abs_str = icon_rgba_path.to_string_lossy().to_string();
+        format!(
+            "pub const APP_ICON_RGBA: &[u8] = include_bytes!({:?});\n",
+            abs_str
+        )
+    } else {
+        println!("cargo:warning=Файл assets/icon_64.rgba не найден — сборка без иконки окна.");
+        "pub const APP_ICON_RGBA: &[u8] = &[];\n".to_string()
+    };
+    fs::write(out_dir.join("icon_assets.rs"), icon_code)
+        .expect("Не удалось записать icon_assets.rs");
+
+    #[cfg(windows)]
+    {
+        let icon_ico_path = assets_dir.join("icon.ico");
+        println!("cargo:rerun-if-changed={}", icon_ico_path.display());
+        if icon_ico_path.is_file() {
+            let mut res = winresource::WindowsResource::new();
+            res.set_icon(icon_ico_path.to_string_lossy().as_ref());
+            if let Err(err) = res.compile() {
+                println!("cargo:warning=Не удалось встроить иконку .exe: {}", err);
+            }
+        } else {
+            println!("cargo:warning=Файл assets/icon.ico не найден — сборка без иконки .exe.");
+        }
+    }
 }

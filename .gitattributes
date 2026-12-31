@@ -16,7 +16,11 @@ LICENSE text eol=lf
 # Windows PowerShell 5.1 scripts use CRLF
 *.ps1 text eol=crlf
 
-# Binary save assets inside _Firewall (never alter line endings)
+# Binary assets and save files (never alter line endings)
+assets/** binary
+*.ico binary
+*.png binary
+*.rgba binary
 _Firewall/** binary
 *.chr binary
 *.bin binary

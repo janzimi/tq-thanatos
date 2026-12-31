@@ -2641,13 +2641,34 @@ fn warn_banner(ui: &mut egui::Ui, text: &str) {
         });
 }
 
+include!(concat!(env!("OUT_DIR"), "/icon_assets.rs"));
+
+fn load_app_icon() -> Option<egui::IconData> {
+    const ICON_DIM: u32 = 64;
+    const EXPECTED_LEN: usize = (ICON_DIM * ICON_DIM * 4) as usize;
+    if APP_ICON_RGBA.len() == EXPECTED_LEN {
+        Some(egui::IconData {
+            rgba: APP_ICON_RGBA.to_vec(),
+            width: ICON_DIM,
+            height: ICON_DIM,
+        })
+    } else {
+        None
+    }
+}
+
 fn main() -> eframe::Result {
     win_api::init_dpi_awareness();
 
+    let mut viewport = egui::ViewportBuilder::default()
+        .with_inner_size([710.0, 650.0])
+        .with_min_inner_size([660.0, 540.0]);
+    if let Some(icon) = load_app_icon() {
+        viewport = viewport.with_icon(icon);
+    }
+
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_inner_size([710.0, 650.0])
-            .with_min_inner_size([660.0, 540.0]),
+        viewport,
         ..Default::default()
     };
 

@@ -1,4 +1,4 @@
-# Titan Quest — Bot of Thanatos (v1.5.0)
+# Titan Quest — Bot of Thanatos (v1.5.1)
 
 **English** | [Русский](README.ru.md)
 
@@ -43,7 +43,7 @@ Tested on a 4K display (`3840x2160`, Borderless Windowed) across long unattended
 
 ## Quick Start
 
-1. Close Titan Quest and launch `tq-thanatos-v1.5.0.exe`.
+1. Close Titan Quest and launch `tq-thanatos-v1.5.1.exe`.
 2. *(Optional)* Click **Install `_Firewall`** on the **Start** or **Settings** tab.
 3. On the **Route** tab, pick a built-in route, import one from clipboard, or record your own with `F9` (`F10` to finish) and save it to `routes\`.
 4. *(Optional, for mods like `xmax`)* Open **Route -> Menu button calibration & mod launch**, enable 1–2 extra clicks, capture their coordinates with `F9`, and set pre-click delays (`2–5 s`).
@@ -68,7 +68,7 @@ Tested on a 4K display (`3840x2160`, Borderless Windowed) across long unattended
 4. Run lints and build the portable binary:
    - `.\scripts\check.ps1`
    - `.\scripts\build.ps1`
-5. The portable executable will be created at `dist\tq-thanatos-v1.5.0.exe`.
+5. The portable executable will be created at `dist\tq-thanatos-v1.5.1.exe`.
 
 ---
 
