@@ -233,9 +233,45 @@ pub fn builtin_routes() -> Vec<RouteEntry> {
         ],
     };
 
+    let giza_sphinx_towers = RoutePreset {
+        schema_version: 1,
+        name: "Гиза: Сфинкс — башни (12 шагов)".to_string(),
+        act: ACT_OPTIONS[1].to_string(),
+        fountain: "Гиза — первый фонтан внутри Сфинкса".to_string(),
+        location: "Великий Сфинкс (зал с башнями)".to_string(),
+        game_speed: SPEED_OPTIONS[2].to_string(),
+        notes: "Проверенный ночной маршрут: 20 и 21 забег без ошибок (~20 000 убийств за 11 ч). Герой _Firewall, баффы 1-2-3, 15 мин на точке."
+            .to_string(),
+        wait_minutes: 15,
+        move_pre_delay_ms: 500,
+        move_post_delay_ms: 2000,
+        use_recorded_delays: false,
+        buff_keys: "1, 2, 3".to_string(),
+        pixel_mode: PixelMode::Disabled,
+        waypoints: vec![
+            Waypoint::new(1463, 736),
+            Waypoint::new(1557, 281),
+            Waypoint::new(1054, 212),
+            Waypoint::new(569, 211),
+            Waypoint::new(243, 593),
+            Waypoint::new(215, 883),
+            Waypoint::new(298, 837),
+            Waypoint::new(217, 798),
+            Waypoint::new(338, 800),
+            Waypoint::new(344, 804),
+            Waypoint::new(467, 147),
+            Waypoint::new(450, 358),
+        ],
+    };
+
     vec![
         RouteEntry {
             preset: classic,
+            file_path: None,
+            builtin: true,
+        },
+        RouteEntry {
+            preset: giza_sphinx_towers,
             file_path: None,
             builtin: true,
         },
